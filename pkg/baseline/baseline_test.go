@@ -239,3 +239,28 @@ func TestDimensionRegressionStillBlocksOnARealDrop(t *testing.T) {
 	}
 	t.Error("no dependencies regression check was emitted")
 }
+
+// Installing an engine must not read as decay: the dimension it opens was
+// never in the score it would be compared with.
+func TestNewlyAssessedDimensionIsNotARegression(t *testing.T) {
+	limit := 5.0
+	b := &Baseline{MaximumScoreRegression: &limit}
+	dims := func(code, ci float64, ciAssessed bool) *scorecard.Scorecard {
+		return &scorecard.Scorecard{Score: 60, Dimensions: map[string]scorecard.Dimension{
+			"code": {Score: code, Assessed: true}, "ci": {Score: ci, Assessed: ciAssessed},
+		}}
+	}
+	prev := dims(100, 0, false)
+	prev.Score = 100
+
+	if d := b.Evaluate(dims(100, 30, true), prev, nil); d.Verdict == VerdictBlock {
+		t.Errorf("first ci assessment blocked: %+v", d.Checks)
+	}
+	if d := b.Evaluate(dims(50, 30, true), prev, nil); d.Verdict != VerdictBlock {
+		t.Error("a real drop elsewhere must still block")
+	}
+	prev.Dimensions["ci"] = scorecard.Dimension{Score: 100, Assessed: true}
+	if d := b.Evaluate(dims(100, 30, true), prev, nil); d.Verdict != VerdictBlock {
+		t.Error("once recorded, the dimension must ratchet like any other")
+	}
+}

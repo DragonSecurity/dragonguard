@@ -68,3 +68,15 @@ func TestTheCommentedShipsHintIsValidConfig(t *testing.T) {
 		t.Errorf("ships = %v, want the two suggested patterns", cfg.Ships)
 	}
 }
+
+// The pack `dragon init` writes and the one this repository ships are two
+// copies of the same file.
+func TestEmbeddedPolicyPackMatchesTheShippedOne(t *testing.T) {
+	shipped, err := os.ReadFile(filepath.Join("..", "..", "policies", "dragon-recommended.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(shipped) != recommendedPolicies {
+		t.Error("recommendedPolicies and policies/dragon-recommended.yaml differ; change both")
+	}
+}

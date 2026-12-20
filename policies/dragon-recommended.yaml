@@ -69,6 +69,34 @@ rules:
         This dependency has a weak OpenSSF Scorecard. No CVE exists today, but
         the project's security practices make one more likely and slower to fix.
 
+  - id: unpinned-third-party-action
+    description: An action somebody else can change after it was reviewed.
+    match:
+      all:
+        - finding.rule_id == "zizmor/unpinned-uses"
+        - '!component.name.startsWith("actions/") && !component.name.startsWith("github/")'
+    then:
+      decision: deny
+      actions: [block_merge]
+      tags: [ci, pin-action]
+      message: >-
+        Pin this action to a full commit SHA. A tag or branch can be moved to
+        different code, which then runs with this workflow's credentials.
+
+  - id: unpinned-github-action
+    description: A GitHub-owned action that is not pinned.
+    match:
+      all:
+        - finding.rule_id == "zizmor/unpinned-uses"
+        - component.name.startsWith("actions/") || component.name.startsWith("github/")
+    then:
+      decision: warn
+      actions: [annotate_pr]
+      tags: [ci, pin-action]
+      message: >-
+        Pin this action to a full commit SHA. GitHub publishes it, so this is
+        a warning rather than a block.
+
   # Exemptions are policy too, and belong in the same reviewed file as the
   # rules -- not in an ignore list nobody reads.
   - id: accept-dev-only-medium-risk

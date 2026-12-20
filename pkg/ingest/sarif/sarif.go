@@ -102,6 +102,13 @@ func (r Result) Suppressed() bool { return len(r.Suppressions) > 0 }
 
 type Location struct {
 	PhysicalLocation *PhysicalLocation `json:"physicalLocation"`
+	LogicalLocations []LogicalLocation `json:"logicalLocations"`
+}
+
+// LogicalLocation names a place by structure rather than by line. Only the
+// property bag is kept, which is where a tool puts what SARIF has no field for.
+type LogicalLocation struct {
+	Properties map[string]any `json:"properties"`
 }
 
 type PhysicalLocation struct {

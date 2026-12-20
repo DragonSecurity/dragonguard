@@ -44,6 +44,13 @@ detections:
   - {scanner: trivy,    rule: github-pat,             file: secrets/config.env}
   - {scanner: trivy,    rule: slack-access-token,     file: secrets/config.env}
 
+  # --- CI: zizmor over the workflow fixture, offline audits only.
+  - {scanner: zizmor, rule: zizmor/unpinned-uses,         file: .github/workflows/unsafe.yml}
+  - {scanner: zizmor, rule: zizmor/template-injection,    file: .github/workflows/unsafe.yml}
+  - {scanner: zizmor, rule: zizmor/dangerous-triggers,    file: .github/workflows/unsafe.yml}
+  - {scanner: zizmor, rule: zizmor/excessive-permissions, file: .github/workflows/unsafe.yml}
+  - {scanner: zizmor, rule: zizmor/artipacked,            file: .github/workflows/unsafe.yml}
+
 # SCA is asserted by PACKAGE, never by CVE.
 #
 # The vulnerability database changes independently of the engine version --
@@ -63,3 +70,4 @@ minimum_by_category:
   IAC: 3
   SECRET: 3
   SCA: 2
+  CI: 6

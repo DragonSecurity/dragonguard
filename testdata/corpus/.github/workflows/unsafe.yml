@@ -1,0 +1,13 @@
+# Deliberately unsafe. GitHub only runs workflows from the repository root, so
+# nothing here ever executes.
+name: unsafe
+on: pull_request_target
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions: write-all
+    steps:
+      - uses: actions/checkout@v4
+      - uses: example-org/example-action@main
+      - run: echo "${{ github.event.pull_request.title }}"

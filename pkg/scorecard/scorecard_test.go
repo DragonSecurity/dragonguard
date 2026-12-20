@@ -67,7 +67,7 @@ func TestOnlyMissingEnginesDegradeAScan(t *testing.T) {
 }
 
 func TestCleanProjectScoresFull(t *testing.T) {
-	sc := build(nil, "code", "dependencies", "container", "iac", "secrets", "api", "supply_chain")
+	sc := build(nil, "code", "dependencies", "container", "iac", "secrets", "api", "supply_chain", "ci")
 	if sc.Score != 100 {
 		t.Errorf("fully assessed clean project scored %.0f, want 100", sc.Score)
 	}

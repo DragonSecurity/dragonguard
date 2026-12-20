@@ -85,6 +85,9 @@ engines:
   supplychain:
     enabled: true                     # no binary; it queries deps.dev
 
+  zizmor:
+    enabled: true                     # GitHub Actions; scores the ci dimension
+
 # ---------------------------------------------------------------------------
 # Policy packs: files or directories. Relative paths resolve against this
 # file's directory, and a directory is read recursively.
@@ -217,6 +220,7 @@ produces something that parses and is wrong.
 | `schemathesis` | `[schema, base-url]` | **Two** entries, in that order. |
 | `trivy` | *unused* | Configure it through `args`. |
 | `gitleaks` | *unused* | Configure it through `args`. |
+| `zizmor` | *unused* | Configure it through `args`, or the repository's own `zizmor.yml`. |
 | `supplychain` | *unused* | Tuned through the top-level `supply_chain:` block. |
 
 The two-entry requirement for `schemathesis` is the common mistake, because
@@ -238,8 +242,8 @@ One consequence of the fallback: `localhost` inside a container is the
 container, so a target pointing at a service on your own host will not resolve
 through it.
 
-Of the remaining five engines, four are `PATH`-only — `trivy`, `opengrep`,
-`gitleaks`, `osv` — and see the README for why. `supplychain` needs no binary at
+Of the remaining six engines, five are `PATH`-only — `trivy`, `opengrep`,
+`gitleaks`, `osv`, `zizmor` — and see the README for why. `supplychain` needs no binary at
 all: it reads the inventory the others resolved and asks deps.dev about the
 projects behind it, so what makes it unavailable is `offline: true`, or a scan
 where nothing resolved an inventory for it to assess.
@@ -716,6 +720,45 @@ word. Appended, not substituted: adding one unrelated flag must not silently
 drop every header.
 
 (`engines.zap.args` was previously read by nothing at all. It works now.)
+
+## Auditing GitHub Actions
+
+`zizmor` reads `.github/workflows` and every composite `action.yml`, and scores
+them as the `ci` dimension: actions not pinned to a commit SHA, `${{ }}`
+expansions an outsider controls, dangerous triggers, broad permissions. Run it
+alone with `dragon scan ci`.
+
+**It is off until zizmor is installed.** Without the binary, or in a repository
+with no workflows, `ci` is reported as not covered rather than as clean. To make
+that gap blocking, require the dimension in the baseline:
+
+```yaml
+dimensions:
+  ci:
+    required: true
+```
+
+**Installing it does not trip the regression gate.** The overall comparison
+leaves out a dimension the recorded snapshot never assessed, and the report
+names what it left out. The next `dragon scan --record` on the default branch
+includes it, and it ratchets from there. What it finds does still count as new,
+so `high.maximum_new` can block the pull request that introduces it.
+
+**Some audits need GitHub.** Known-vulnerable actions and impostor commits are
+looked up online, which zizmor does when `GH_TOKEN`, `GITHUB_TOKEN` or
+`ZIZMOR_GITHUB_TOKEN` is set and the scan is not `offline`. The evidence section
+says which set ran. If GitHub refuses, or a workflow does not parse, the
+findings that could be had are kept and the scan is reported as degraded.
+
+An action is recorded as a package, so policies and acceptances can name one:
+
+```yaml
+accept:
+  - package: example-org/example-action
+    finding: zizmor/unpinned-uses
+    reason: We publish this action ourselves.
+    approved_by: the platform team
+```
 
 ## Tuning the supply-chain engine
 
