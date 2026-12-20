@@ -34,6 +34,8 @@ env:
   OSV_VERSION: "2.7.1"
   # renovate: datasource=github-releases depName=opengrep/opengrep
   OPENGREP_VERSION: "2.0.0"
+  # renovate: datasource=github-releases depName=zizmorcore/zizmor
+  ZIZMOR_VERSION: "1.33.1"
 
 jobs:
   gate:
@@ -51,6 +53,9 @@ jobs:
           cache: true
 
       - name: Install engines
+        env:
+          # Only for verifying zizmor's build attestation below.
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bin=/usr/local/bin
@@ -69,7 +74,15 @@ jobs:
             "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_x86"
           sudo chmod +x "$bin/opengrep"
 
-          trivy --version && gitleaks version && osv-scanner --version && opengrep --version
+          # Verified against the publisher's build attestation, so unlike a
+          # checksum there is nothing here for a version bump to leave stale.
+          zizmor_archive="$RUNNER_TEMP/zizmor.tar.gz"
+          curl -fsSL -o "$zizmor_archive" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          gh attestation verify "$zizmor_archive" --repo zizmorcore/zizmor
+          sudo tar -xzf "$zizmor_archive" -C "$bin" zizmor
+
+          trivy --version && gitleaks version && osv-scanner --version && opengrep --version && zizmor --version
 
       - name: Build
         run: go build ./... && go build -o bin/dragon ./cmd/dragon

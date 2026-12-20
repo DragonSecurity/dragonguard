@@ -39,6 +39,7 @@ import (
 	"github.com/DragonSecurity/dragonguard/pkg/scanner/osv"
 	"github.com/DragonSecurity/dragonguard/pkg/scanner/supplychain"
 	"github.com/DragonSecurity/dragonguard/pkg/scanner/trivy"
+	"github.com/DragonSecurity/dragonguard/pkg/scanner/zizmor"
 	"github.com/DragonSecurity/dragonguard/pkg/scorecard"
 	"github.com/DragonSecurity/dragonguard/pkg/ships"
 	"github.com/DragonSecurity/dragonguard/pkg/state"
@@ -81,6 +82,7 @@ func DefaultRegistry() *scanner.Registry {
 	r.Register(opengrep.New())
 	r.Register(gitleaks.New())
 	r.Register(osv.New())
+	r.Register(zizmor.New())
 	// DAST engines refuse to run without an explicitly configured target, so
 	// registering them is safe: an unconfigured project simply reports the
 	// API dimension as unassessed rather than scanning something by accident.

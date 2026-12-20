@@ -229,12 +229,16 @@ func (e *Engine) exploitability(f *finding.Finding) (Component, bool) {
 	// discount to it systematically under-ranks the flaws an attacker will
 	// actually reach for first. For a reachable flaw in code you wrote, the
 	// flaw is the exploit.
-	if f.Category == finding.CategorySAST {
-		return Component{
-			Name:   "exploitability",
-			Value:  clamp01(reach),
-			Reason: reachReason + ", directly exploitable in first-party code",
-		}, true
+	//
+	// Workflows are first-party code for the same reason: nobody publishes an
+	// exploit for an injection in your own pipeline.
+	if f.Category == finding.CategorySAST || f.Category == finding.CategoryCI {
+		reason := reachReason + ", directly exploitable in first-party code"
+		if f.Category == finding.CategoryCI && f.Analysis.Reachability != "reachable" {
+			// Most workflow findings describe exposure, not a path through it.
+			reason = reachReason + ", in a first-party workflow"
+		}
+		return Component{Name: "exploitability", Value: clamp01(reach), Reason: reason}, true
 	}
 
 	// A secret is a special case too: there is nothing to exploit, the
@@ -334,7 +338,7 @@ func (e *Engine) remediation(f *finding.Finding) (Component, bool) {
 		return Component{Name: "remediation", Value: 0.8, Reason: "fix available"}, true
 	case f.Category == finding.CategorySecret:
 		return Component{Name: "remediation", Value: 0.95, Reason: "rotate and revoke the credential"}, true
-	case f.Category == finding.CategorySAST || f.Category == finding.CategoryIaC:
+	case f.Category == finding.CategorySAST || f.Category == finding.CategoryIaC || f.Category == finding.CategoryCI:
 		return Component{Name: "remediation", Value: 0.7, Reason: "fixable in first-party code"}, true
 	default:
 		return Component{Name: "remediation", Value: 0.25, Reason: "no fix currently available"}, true

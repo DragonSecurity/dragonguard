@@ -408,18 +408,25 @@ func (b *Baseline) regressionGates(d *Decision, sc *scorecard.Scorecard, prev *s
 	}
 
 	if b.MaximumScoreRegression != nil {
-		drop := prev.Score - sc.Score
+		// Like with like: a dimension scored for the first time is new
+		// coverage, not decay.
+		score, added := sc.ComparableTo(prev)
+		drop := prev.Score - score
 		if drop < 0 {
 			drop = 0
+		}
+		actual := fmt.Sprintf("%.0f point drop (%.0f -> %.0f)", drop, prev.Score, score)
+		if len(added) > 0 {
+			actual += ", not counting newly assessed " + strings.Join(added, ", ")
 		}
 		d.Checks = append(d.Checks, Check{
 			Gate: "regression", Name: "overall regression",
 			Passed:   drop <= *b.MaximumScoreRegression,
 			Required: fmt.Sprintf("<= %.0f point drop", *b.MaximumScoreRegression),
-			Actual:   fmt.Sprintf("%.0f point drop (%.0f -> %.0f)", drop, prev.Score, sc.Score),
+			Actual:   actual,
 			Verdict:  VerdictBlock,
 			Detail: fmt.Sprintf("overall posture dropped %.0f points (%.0f -> %.0f), exceeding the allowed %.0f",
-				drop, prev.Score, sc.Score, *b.MaximumScoreRegression),
+				drop, prev.Score, score, *b.MaximumScoreRegression),
 		})
 	}
 

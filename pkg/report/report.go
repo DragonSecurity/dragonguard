@@ -405,7 +405,7 @@ func writeFinding(w io.Writer, p painter, f finding.Finding) {
 	//
 	// SAST and IaC only: a CVE already identifies an SCA finding, and adding
 	// the scanner's internal id beside it is noise.
-	if f.RuleID != "" && (f.Category == finding.CategorySAST || f.Category == finding.CategoryIaC) {
+	if f.RuleID != "" && (f.Category == finding.CategorySAST || f.Category == finding.CategoryIaC || f.Category == finding.CategoryCI) {
 		meta = append(meta, f.RuleID)
 	}
 	if f.Threat.KEV {
@@ -476,6 +476,8 @@ func displayName(s string) string {
 		return "IaC"
 	case "api":
 		return "API"
+	case "ci":
+		return "CI"
 	case "supply_chain":
 		return "Supply Chain"
 	default:

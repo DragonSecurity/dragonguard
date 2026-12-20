@@ -68,6 +68,7 @@ deliberately not the same as a scan that found nothing.`,
 		{"container", "Container image vulnerabilities", []finding.Category{finding.CategoryContainer}},
 		{"iac", "Infrastructure-as-code misconfiguration", []finding.Category{finding.CategoryIaC}},
 		{"secrets", "Hardcoded and committed credentials", []finding.Category{finding.CategorySecret}},
+		{"ci", "GitHub Actions workflow and action pinning audits", []finding.Category{finding.CategoryCI}},
 	} {
 		sub := sub
 		var sf scanFlags

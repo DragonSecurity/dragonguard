@@ -27,6 +27,11 @@ const (
 	CategorySecret      Category = "SECRET"
 	CategoryLicense     Category = "LICENSE"
 	CategorySupplyChain Category = "SUPPLY_CHAIN"
+	// CategoryCI is the pipeline itself: workflows and the actions they run.
+	// Separate from SUPPLY_CHAIN because a dimension counts as assessed when
+	// any of its engines ran, so sharing one would let the upstream-posture
+	// engine vouch for workflows nobody looked at.
+	CategoryCI Category = "CI"
 )
 
 // Dimension maps a category onto the scorecard dimension it contributes to.
@@ -46,6 +51,8 @@ func (c Category) Dimension() string {
 		return "api"
 	case CategorySupplyChain:
 		return "supply_chain"
+	case CategoryCI:
+		return "ci"
 	default:
 		return "other"
 	}

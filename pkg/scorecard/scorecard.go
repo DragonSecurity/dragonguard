@@ -17,7 +17,7 @@ import (
 )
 
 // Dimensions are the posture areas reported, in display order.
-var Dimensions = []string{"code", "dependencies", "container", "iac", "secrets", "api", "supply_chain"}
+var Dimensions = []string{"code", "dependencies", "container", "iac", "secrets", "api", "supply_chain", "ci"}
 
 const (
 	// penaltyScale tunes how fast posture decays with accumulated findings.
@@ -300,6 +300,38 @@ func overallScore(dims map[string]Dimension) float64 {
 	}
 	mean := sum / float64(n)
 	return math.Round(0.6*mean + 0.4*min)
+}
+
+// ComparableTo returns the overall score over the dimensions prev could also
+// have scored, and the names of those left out because prev never assessed them.
+//
+// Looking somewhere for the first time is not a regression. Without this,
+// installing an engine lowers the overall score by whatever it finds, and the
+// gate blocks the pull request that improved coverage. The next recorded
+// snapshot includes the dimension, and from then on it ratchets normally. A
+// dimension prev assessed and this scan did not is left alone: the evidence
+// gates report lost coverage.
+func (s *Scorecard) ComparableTo(prev *Scorecard) (float64, []string) {
+	if prev == nil || len(prev.Dimensions) == 0 {
+		return s.Score, nil
+	}
+	shared := make(map[string]Dimension, len(s.Dimensions))
+	var added []string
+	comparable := false
+	for name, d := range s.Dimensions {
+		if d.Assessed && !prev.Dimensions[name].Assessed {
+			added = append(added, name)
+			continue
+		}
+		shared[name] = d
+		comparable = comparable || d.Assessed
+	}
+	if len(added) == 0 || !comparable {
+		// Nothing in common leaves nothing to compare but the totals.
+		return s.Score, nil
+	}
+	sort.Strings(added)
+	return overallScore(shared), added
 }
 
 // mandatoryConditions evaluates the built-in security conditions a baseline

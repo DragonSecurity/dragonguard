@@ -299,6 +299,7 @@ could not look is not a gate.
 | deps.dev | OpenSSF Scorecard, dependency graph, versions | implemented |
 | OWASP ZAP | DAST | implemented |
 | Schemathesis | API property testing | implemented |
+| zizmor | GitHub Actions: unpinned actions, injection, permissions, triggers | implemented |
 
 ### How engines are found, and which fall back to Docker
 
@@ -312,10 +313,10 @@ absent, because that is how most people have them: ZAP via
 `schemathesis/schemathesis:stable`. Nothing needs configuring — if `docker` is
 on `PATH`, they are available.
 
-**The other four do not**, and the reason is worth stating rather than
+**The other five do not**, and the reason is worth stating rather than
 discovering. ZAP and Schemathesis take a *URL*: the only thing crossing the
-container boundary is the report file. Trivy, gitleaks, osv-scanner and
-OpenGrep scan the *filesystem*, so containerising them means mounting the
+container boundary is the report file. Trivy, gitleaks, osv-scanner,
+zizmor and OpenGrep scan the *filesystem*, so containerising them means mounting the
 repository and translating every path in the results back to host paths. Get
 that translation wrong and the paths in findings shift, which shifts their
 fingerprints, which makes the regression gate report the entire existing
