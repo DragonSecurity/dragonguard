@@ -8,14 +8,6 @@ on:
 
 permissions:
   contents: read
-  # Needed to publish findings to code scanning. On a private repository this
-  # requires GitHub Advanced Security; the upload step tolerates its absence
-  # rather than failing the gate over it.
-  security-events: write
-  # Needed to read and post the pull request comment. Without this the comment
-  # step gets "Resource not accessible by integration" and fails a run whose
-  # scan actually passed.
-  pull-requests: write
 
 # A newer push supersedes an in-flight scan of the same branch.
 concurrency:
@@ -37,7 +29,20 @@ env:
 
 jobs:
   gate:
+    # main requires a status check called "gate", and this name is what sets it.
+    name: gate
     runs-on: ubuntu-latest
+    permissions:
+      # A job-level block replaces the workflow's, so this has to be repeated.
+      contents: read
+      # Needed to publish findings to code scanning. On a private repository this
+      # requires GitHub Advanced Security; the upload step tolerates its absence
+      # rather than failing the gate over it.
+      security-events: write # upload SARIF
+      # Needed to read and post the pull request comment. Without this the comment
+      # step gets "Resource not accessible by integration" and fails a run whose
+      # scan actually passed.
+      pull-requests: write # post the report comment
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

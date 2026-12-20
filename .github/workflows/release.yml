@@ -12,13 +12,18 @@ on:
 permissions:
   contents: read
 
+# One run per tag. Never cancelled: stopping a release partway leaves it
+# published with some of its assets missing.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   goreleaser:
     name: goreleaser
     runs-on: ubuntu-latest
     permissions:
-      # Creating the release and uploading its assets.
-      contents: write
+      contents: write # create the release and upload its assets
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
