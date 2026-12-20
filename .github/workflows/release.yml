@@ -25,11 +25,17 @@ jobs:
           # goreleaser builds the changelog from commit history, so a shallow
           # clone produces a release that claims almost nothing changed.
           fetch-depth: 0
+          # Nothing after this talks to the remote through git, so the token
+          # does not need to stay in .git/config for later steps to read.
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          cache: true
+          # Off for releases, and explicitly, because setup-go defaults to on.
+          # A cache written by another run could otherwise end up in the
+          # binaries people download.
+          cache: false
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:

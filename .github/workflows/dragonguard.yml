@@ -44,6 +44,9 @@ jobs:
           # Gitleaks scans history; a shallow clone silently misses every
           # credential that is not in the tip commit.
           fetch-depth: 0
+          # Nothing after this talks to the remote through git, so the token
+          # does not need to stay in .git/config for later steps to read.
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
