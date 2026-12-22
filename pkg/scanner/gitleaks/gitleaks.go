@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -172,7 +171,7 @@ func (s *Scanner) scanPass(ctx context.Context, t scanner.Target, workingTree bo
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := scanner.Command(ctx, "gitleaks", t, binary, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

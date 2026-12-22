@@ -66,6 +66,15 @@ type Options struct {
 	// Timeout bounds a single engine.
 	EngineTimeout time.Duration
 
+	// GitHubToken is handed to zizmor for its online audits, and to no other
+	// engine. Never read from the environment here: engines run with an
+	// allowlisted environment (see scanner.Command), and a library caller
+	// holding a GITHUB_TOKEN for its own purposes has not thereby lent it to
+	// a scan. The CLI fills it from GH_TOKEN, GITHUB_TOKEN or
+	// ZIZMOR_GITHUB_TOKEN; a hosted scan passes a token minted for the
+	// repository.
+	GitHubToken string
+
 	// Progress, when set, receives human-readable stage updates.
 	Progress func(string)
 
@@ -137,7 +146,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 		}
 	}
 
-	target := scanner.Target{Dir: opts.Dir, Image: opts.Image, Config: cfg}
+	target := scanner.Target{Dir: opts.Dir, Image: opts.Image, Config: cfg, GitHubToken: opts.GitHubToken}
 	engineResults := reg.Run(ctx, target, scanner.RunOptions{
 		Only: only,
 		// Held back for the second pass: these assess the components the

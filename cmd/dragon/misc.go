@@ -15,6 +15,19 @@ import (
 	"github.com/DragonSecurity/dragonguard/pkg/scanner"
 )
 
+// cliGitHubToken is the token a CLI run hands zizmor: the first of
+// GH_TOKEN, GITHUB_TOKEN and ZIZMOR_GITHUB_TOKEN that is set. The person
+// running dragon owns their environment, so reading it is the point here; it
+// is the library that must not, which is why this is the CLI's job.
+func cliGitHubToken() string {
+	for _, name := range scanner.GitHubTokenEnv {
+		if v := os.Getenv(name); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func gitBranch() (string, error) {
 	out, err := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD").Output()
 	if err != nil {

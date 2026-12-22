@@ -82,6 +82,7 @@ reported as new and only what changes from here is gated.`,
 			res, err := pipeline.Run(cmd.Context(), pipeline.Options{
 				Dir:           absDir,
 				Config:        cfg,
+				GitHubToken:   cliGitHubToken(),
 				Baseline:      baseline.Default(),
 				Offline:       offline,
 				EngineTimeout: 10 * time.Minute,
@@ -104,7 +105,7 @@ reported as new and only what changes from here is gated.`,
 			// Record the snapshot, so the current backlog is the baseline
 			// rather than a wall of "new" findings on the next run.
 			if _, err := pipeline.Run(cmd.Context(), pipeline.Options{
-				Dir: absDir, Config: cfg, Baseline: bl,
+				Dir: absDir, Config: cfg, Baseline: bl, GitHubToken: cliGitHubToken(),
 				Offline: offline, Record: true,
 				EngineTimeout: 10 * time.Minute,
 			}); err != nil {

@@ -120,7 +120,7 @@ func (s *Schemathesis) Scan(ctx context.Context, t scanner.Target) ([]finding.Fi
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := scanner.Command(ctx, "schemathesis", t, bin, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	// Non-zero means failures were found, which is the point.

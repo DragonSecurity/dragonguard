@@ -139,6 +139,7 @@ func runScan(cmd *cobra.Command, dir string, f scanFlags, cats []finding.Categor
 		Dir:           absDir,
 		Image:         f.image,
 		Config:        cfg,
+		GitHubToken:   cliGitHubToken(),
 		Baseline:      bl,
 		Only:          f.only,
 		Categories:    cats,

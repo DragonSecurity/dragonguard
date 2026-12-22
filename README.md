@@ -337,6 +337,10 @@ resolve. Point it at a reachable hostname; the target URL is never silently
 rewritten, because a connection refused you can read beats traffic sent
 somewhere you did not choose.
 
+Engines run with an allowlisted environment rather than inheriting
+`dragon`'s, and the GitHub token goes to zizmor alone. See
+[docs/configuration.md](docs/configuration.md#what-an-engine-can-see-of-your-environment).
+
 Adding an engine means implementing one interface:
 
 ```go
@@ -610,5 +614,9 @@ The seams that make it embeddable rather than CLI-shaped:
   The CLI reads it from disk and the platform reads it from Postgres, and the
   gate should not know which.
 - `finding.MarkNew` takes a `map[fingerprint]firstSeen`, for the same reason.
+- `pipeline.Options.GitHubToken` is the only way a token reaches an engine,
+  and only zizmor receives it. The library never reads one from the
+  environment, so a worker holding a `GITHUB_TOKEN` for its own use has not
+  lent it to every scan.
 - `policy.Engine.LoadRules` compiles rules from bytes, so a pack stored in a
   database goes through exactly the same validation as one committed to a repo.

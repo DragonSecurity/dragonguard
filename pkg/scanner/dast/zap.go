@@ -113,7 +113,7 @@ func (z *ZAP) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding, er
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := scanner.Command(ctx, "zap", t, bin, args...)
 	// Both streams: ZAP puts the reason a run failed on stdout as often as on
 	// stderr, and reading only stderr meant the one line that explained the
 	// failure was the line we threw away.
