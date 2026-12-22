@@ -263,6 +263,44 @@ engines:
 An engine that is absent from `engines` entirely still runs. The map tunes
 engines; it is not an allowlist.
 
+## What an engine can see of your environment
+
+Each engine runs with an **allowlisted** environment, not the one `dragon` was
+started with. Every engine gets:
+- `PATH` and `HOME`
+- temp directories, locale and terminal settings, and the `XDG_*` directories
+- proxy settings and CA bundles (`HTTPS_PROXY`, `SSL_CERT_FILE`, ...)
+
+Each also gets its own settings family and what it needs to work:
+
+| Engine | Also receives |
+|---|---|
+| trivy | `TRIVY_*`; Docker, containerd and Podman settings; AWS, Google Cloud and Azure credentials, to pull from a private registry with `--image` |
+| osv | `OSV_*`; the Go toolchain's variables by name (`GOPRIVATE`, `GOPROXY`, `GOFLAGS`, ...); Cargo and rustup; git's SSH and config settings |
+| opengrep | `OPENGREP_*`, `SEMGREP_*` |
+| gitleaks | `GITLEAKS_*`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` |
+| zizmor | `ZIZMOR_*`, `GH_HOST`, and the GitHub token (below) |
+| zap, schemathesis | `ZAP_*` / `SCHEMATHESIS_*`, and Docker settings for the container fallback |
+
+Everything else stays behind, including `GITHUB_TOKEN`, database URLs and
+cloud credentials an engine has no use for. A CI runner or a hosted worker
+holds secrets that no scanner needs. If they were inherited, they would reach
+every engine on every scan, ready to be echoed into a debug log or passed on
+to whatever that engine starts.
+
+**The GitHub token goes to zizmor only.** `dragon` takes the first of `GH_TOKEN`,
+`GITHUB_TOKEN` and `ZIZMOR_GITHUB_TOKEN` that is set, and hands it to zizmor as
+`GH_TOKEN`. No other engine receives it.
+
+**The list is in code, not in this file.** The platform reads `.dragon.yaml`
+out of repositories it did not write. A setting naming the variables an engine
+receives would let a repository ask for the worker's secrets by name, or point
+`LD_PRELOAD` at a file in its own checkout. If an engine needs a variable that
+is not on the list, open an issue.
+
+This prevents accidental exposure; it is not a sandbox. An engine running as
+the same user can still read its parent's environment out of `/proc`.
+
 ## What `ignore:` actually excludes
 
 A pattern with **no `/`** matches any single path segment, at any depth. So

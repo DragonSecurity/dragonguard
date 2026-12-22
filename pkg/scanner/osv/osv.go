@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -141,7 +140,7 @@ func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding
 
 	args := s.buildArgs(ctx, reportPath, langs, t)
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := scanner.Command(ctx, "osv", t, binary, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	// OSV-Scanner exits 1 when it finds vulnerabilities, which is success for
@@ -305,7 +304,7 @@ var (
 func majorVersion(ctx context.Context) int {
 	versionOnce.Do(func() {
 		versionMajor = 2 // assume current unless told otherwise
-		out, err := exec.CommandContext(ctx, binary, "--version").Output()
+		out, err := scanner.Command(ctx, "osv", scanner.Target{}, binary, "--version").Output()
 		if err != nil {
 			return
 		}

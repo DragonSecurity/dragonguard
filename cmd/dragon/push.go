@@ -90,6 +90,7 @@ command line ends up in shell history and in CI logs.`,
 			res, err := pipeline.Run(cmd.Context(), pipeline.Options{
 				Dir:           absDir,
 				Config:        cfg,
+				GitHubToken:   cliGitHubToken(),
 				Offline:       offline,
 				EngineTimeout: timeout,
 				Progress:      progress,

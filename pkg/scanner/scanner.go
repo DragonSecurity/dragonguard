@@ -34,6 +34,10 @@ type Target struct {
 	// An engine that needs it reports itself unavailable until it has one,
 	// which is the same answer a DAST engine gives with no target configured.
 	Components []PackageNode
+	// GitHubToken, when set, is handed to zizmor for its online audits, and to
+	// no other engine. The caller decides where it comes from: a CLI run takes
+	// it from its own environment, a hosted scan mints one for the repository.
+	GitHubToken string
 }
 
 // Scanner is one security engine.

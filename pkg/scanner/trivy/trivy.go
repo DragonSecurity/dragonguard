@@ -227,7 +227,7 @@ func (s *Scanner) ScanWithGraph(ctx context.Context, t scanner.Target) ([]findin
 	}
 	args = append(args, target)
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := scanner.Command(ctx, "trivy", t, binary, args...)
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -541,7 +541,7 @@ func licenseWorthReporting(category string) bool {
 }
 
 func trivyVersion(ctx context.Context) string {
-	out, err := exec.CommandContext(ctx, binary, "--version", "--format", "json").Output()
+	out, err := scanner.Command(ctx, "trivy", scanner.Target{}, binary, "--version", "--format", "json").Output()
 	if err != nil {
 		return ""
 	}

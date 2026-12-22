@@ -13,14 +13,11 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
-	"github.com/DragonSecurity/dragonguard/pkg/config"
 	"github.com/DragonSecurity/dragonguard/pkg/finding"
 	"github.com/DragonSecurity/dragonguard/pkg/ignore"
 	"github.com/DragonSecurity/dragonguard/pkg/ingest/sarif"
@@ -75,22 +72,21 @@ func (s *Scanner) Available(_ context.Context, t scanner.Target) (bool, string) 
 // commit can produce different findings on two machines. Known-vulnerable and
 // impostor-commit checks are among them, and their absence should be visible.
 func (s *Scanner) RulesFor(t scanner.Target) []string {
-	if online(t.Config) {
+	if online(t) {
 		return []string{"offline and online audits"}
 	}
 	return []string{"offline audits only (online ones need GH_TOKEN and network access)"}
 }
 
-func online(cfg *config.Config) bool {
-	if cfg != nil && cfg.Offline {
+// online reports whether the online audits can run: a token was handed to
+// this scan, and the scan is allowed the network. Only Target.GitHubToken
+// counts -- zizmor is never given one from the environment, so checking there
+// would report online audits that did not run.
+func online(t scanner.Target) bool {
+	if t.Config != nil && t.Config.Offline {
 		return false
 	}
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} {
-		if os.Getenv(name) != "" {
-			return true
-		}
-	}
-	return false
+	return t.GitHubToken != ""
 }
 
 // Scan audits every workflow and action.
@@ -111,7 +107,7 @@ func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding
 	}
 
 	strict := []string{"--strict-collection"}
-	if !online(t.Config) {
+	if !online(t) {
 		strict = append(strict, "--offline")
 	}
 	log, err := run(ctx, t, files, strict...)
@@ -140,7 +136,7 @@ func run(ctx context.Context, t scanner.Target, files []string, flags ...string)
 	args = append(args, "--")
 	args = append(args, files...)
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := scanner.Command(ctx, Name, t, binary, args...)
 	cmd.Dir = t.Dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

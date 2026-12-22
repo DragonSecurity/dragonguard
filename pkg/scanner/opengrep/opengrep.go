@@ -12,7 +12,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -167,7 +166,7 @@ func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding
 	}
 	args = append(args, t.Dir)
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := scanner.Command(ctx, "opengrep", t, binary, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	// OpenGrep exits non-zero when findings exist, which is not an error for
