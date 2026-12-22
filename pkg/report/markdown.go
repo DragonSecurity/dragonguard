@@ -34,12 +34,24 @@ func Markdown(w io.Writer, r *Result) error {
 	fmt.Fprintf(w, "## %s DragonGuard: %s\n\n", badge, verdict)
 	fmt.Fprintf(w, "**Posture %.0f/100**", sc.Score)
 	if r.Decision != nil && r.Decision.HasPrevious {
-		delta := sc.Score - r.Decision.PreviousScore
+		// Like for like: a dimension scored for the first time is not a change
+		// from the previous score, so it is named rather than netted in.
+		// Only then: a decision stored before ComparableScore existed reads
+		// it as zero.
+		comparable := sc.Score
+		if len(r.Decision.NewlyAssessed) > 0 {
+			comparable = r.Decision.ComparableScore
+		}
+		delta := comparable - r.Decision.PreviousScore
 		sign := "+"
 		if delta < 0 {
 			sign = ""
 		}
-		fmt.Fprintf(w, " (%s%.0f from %.0f)", sign, delta, r.Decision.PreviousScore)
+		fmt.Fprintf(w, " (%s%.0f from %.0f", sign, delta, r.Decision.PreviousScore)
+		if len(r.Decision.NewlyAssessed) > 0 {
+			fmt.Fprintf(w, ", not counting newly assessed %s", strings.Join(r.Decision.NewlyAssessed, ", "))
+		}
+		fmt.Fprint(w, ")")
 	}
 	fmt.Fprintf(w, " · %d findings", sc.Counts.Total)
 	if sc.New.Total > 0 {

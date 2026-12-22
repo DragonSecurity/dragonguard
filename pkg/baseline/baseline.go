@@ -143,6 +143,10 @@ type Decision struct {
 	// toward neither the overall floor, the count limits nor policy denials
 	// until a recorded snapshot includes them.
 	NewlyAssessed []string `json:"newly_assessed,omitempty"`
+	// ComparableScore is the overall score without NewlyAssessed: the number
+	// that can honestly be set beside PreviousScore. Equal to Score when
+	// nothing is newly assessed.
+	ComparableScore float64 `json:"comparable_score"`
 }
 
 // Failures returns the checks that did not pass.
@@ -235,6 +239,7 @@ func (b *Baseline) Evaluate(sc *scorecard.Scorecard, prev *scorecard.Scorecard, 
 
 	g := gatedView(sc, prev, findings)
 	d.NewlyAssessed = g.added
+	d.ComparableScore = g.score
 
 	b.evidenceGates(d, sc, g)
 	b.hardGates(d, sc, g)
