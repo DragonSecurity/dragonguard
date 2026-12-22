@@ -738,11 +738,10 @@ dimensions:
     required: true
 ```
 
-**Installing it does not trip the regression gate.** The overall comparison
-leaves out a dimension the recorded snapshot never assessed, and the report
-names what it left out. The next `dragon scan --record` on the default branch
-includes it, and it ratchets from there. What it finds does still count as new,
-so `high.maximum_new` can block the pull request that introduces it.
+**Installing it does not trip the gate.** See [a new engine is reported
+before it is gated](#a-new-engine-is-reported-before-it-is-gated): the first
+scan shows everything zizmor finds and gates none of it, and the next
+`dragon scan --record` on the default branch is what starts enforcement.
 
 **Some audits need GitHub.** Known-vulnerable actions and impostor commits are
 looked up online, which zizmor does when `GH_TOKEN`, `GITHUB_TOKEN` or
@@ -845,6 +844,39 @@ When no snapshot exists for the default branch, every configured regression
 rule is reported as `--  not evaluated: no baseline recorded` rather than as a
 passing check. It does not block -- a first scan cannot regress -- but a
 constraint that has never once run must not read as a green tick.
+
+## A new engine is reported before it is gated
+
+An engine absent from `engines` still runs, so installing one -- or upgrading
+to a release that adds one -- starts assessing a dimension nobody has looked at
+before. What it finds the first time was already there. It is not what the
+change under review did, and gating on it would turn better coverage into a
+blocked merge on every project at once.
+
+So a dimension the recorded snapshot never assessed is **reported, not gated**,
+until a snapshot that includes it is recorded:
+
+```
+  --  newly assessed ci              recorded snapshot      6 finding(s) reported, not yet gated
+  OK  overall score                  >= 95                  100, not counting newly assessed ci
+  OK  policy denials                 0                      0, 1 more in newly assessed ci
+```
+
+Its findings are on the page, risk-scored and marked new, and the dimension has
+a score. They are left out of the overall floor (`minimum_score`), the overall
+regression, the `critical`/`high`/`medium` limits and policy denials. The next
+`dragon scan --record` on the default branch includes the dimension, and from
+then on it is gated like any other.
+
+Two things apply from the first scan regardless:
+
+- **Mandatory conditions.** They hold at any score and are not grandfathered:
+  a live credential is no less live because the engine that found it is new.
+- **A rule for the dimension by name**, such as `dimensions.ci.minimum`.
+  Somebody wrote it for exactly this case.
+
+With nothing recorded at all there is nothing to be new against, and every
+dimension is gated from the start.
 
 ## The baseline is a separate file
 

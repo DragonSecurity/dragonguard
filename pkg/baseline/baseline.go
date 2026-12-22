@@ -138,6 +138,11 @@ type Decision struct {
 	PreviousScore float64 `json:"previous_score"`
 	HasPrevious   bool    `json:"has_previous"`
 	Baseline      string  `json:"baseline,omitempty"`
+	// NewlyAssessed names dimensions scored for the first time against the
+	// recorded snapshot. Their findings are reported and scored, but count
+	// toward neither the overall floor, the count limits nor policy denials
+	// until a recorded snapshot includes them.
+	NewlyAssessed []string `json:"newly_assessed,omitempty"`
 }
 
 // Failures returns the checks that did not pass.
@@ -228,11 +233,14 @@ func (b *Baseline) Evaluate(sc *scorecard.Scorecard, prev *scorecard.Scorecard, 
 		d.HasPrevious = true
 	}
 
-	b.evidenceGates(d, sc)
-	b.hardGates(d, sc)
-	b.scoreGates(d, sc)
+	g := gatedView(sc, prev, findings)
+	d.NewlyAssessed = g.added
+
+	b.evidenceGates(d, sc, g)
+	b.hardGates(d, sc, g)
+	b.scoreGates(d, sc, g)
 	b.regressionGates(d, sc, prev)
-	b.policyGates(d, sc)
+	b.policyGates(d, sc, g)
 
 	for _, c := range d.Checks {
 		if !c.Passed && c.Verdict.Rank() > d.Verdict.Rank() {
@@ -250,8 +258,97 @@ func (b *Baseline) Evaluate(sc *scorecard.Scorecard, prev *scorecard.Scorecard, 
 	return d
 }
 
+// gated is what the floors, count limits and policy gate are measured
+// against: the scan, less any dimension the recorded snapshot never assessed.
+//
+// A new engine finds what was already there. Gating on it the first time it
+// runs turns better coverage into a blocked merge -- for every pull request,
+// on every project, the day it ships -- which is how a team learns to switch
+// engines off. So a newly assessed dimension is shown in full, scored, and
+// named in the decision, and starts being enforced from the next recorded
+// snapshot, exactly as the regression gate already treated it.
+//
+// Two things are deliberately not discounted. Mandatory conditions hold at
+// any score and are never grandfathered: a live credential a new engine finds
+// is still a live credential. And a rule the baseline states for the new
+// dimension by name applies at once, since somebody wrote it for this case.
+type gated struct {
+	score    float64
+	added    []string
+	counts   scorecard.Counts
+	isNew    scorecard.Counts
+	blocking int
+	// withheld counts findings left ungated, for the report.
+	withheld int
+}
+
+func gatedView(sc *scorecard.Scorecard, prev *scorecard.Scorecard, findings []finding.Finding) gated {
+	g := gated{score: sc.Score, counts: sc.Counts, isNew: sc.New, blocking: sc.Policy.Blocking}
+	score, added := sc.ComparableTo(prev)
+	if len(added) == 0 {
+		return g
+	}
+	g.score, g.added = score, added
+	skip := make(map[string]bool, len(added))
+	for _, n := range added {
+		skip[n] = true
+		g.blocking -= sc.Dimensions[n].Denied
+	}
+	// Mirrors scorecard.Build, which is where the totals came from.
+	for _, f := range findings {
+		if f.Status == finding.StatusAccepted || f.Status == finding.StatusIgnored {
+			continue
+		}
+		if !skip[f.Category.Dimension()] {
+			continue
+		}
+		g.withheld++
+		subtract(&g.counts, f.RiskRating)
+		if f.New {
+			subtract(&g.isNew, f.RiskRating)
+		}
+	}
+	if g.blocking < 0 {
+		g.blocking = 0
+	}
+	return g
+}
+
+func subtract(c *scorecard.Counts, rating string) {
+	dec := func(n *int) {
+		if *n > 0 {
+			*n--
+		}
+	}
+	switch rating {
+	case "critical":
+		dec(&c.Critical)
+	case "high":
+		dec(&c.High)
+	case "medium":
+		dec(&c.Medium)
+	case "low":
+		dec(&c.Low)
+	default:
+		dec(&c.Info)
+	}
+	dec(&c.Total)
+}
+
 // evidenceGates check that the scan is trustworthy enough to gate on.
-func (b *Baseline) evidenceGates(d *Decision, sc *scorecard.Scorecard) {
+func (b *Baseline) evidenceGates(d *Decision, sc *scorecard.Scorecard, g gated) {
+	if len(g.added) > 0 {
+		// Not a failure, and not a green tick either: the findings are real
+		// and on the page, and nothing is enforcing them yet.
+		d.Checks = append(d.Checks, Check{
+			Gate: "evidence", Name: "newly assessed " + strings.Join(g.added, ", "), Passed: true,
+			Required: "recorded snapshot",
+			Actual:   fmt.Sprintf("%d finding(s) reported, not yet gated", g.withheld),
+			Detail: fmt.Sprintf("first scan to assess %s: its findings are reported but not gated until "+
+				"the default branch records a snapshot that includes it", strings.Join(g.added, ", ")),
+			NotEvaluated: true,
+		})
+	}
 	if sc.Degraded && !b.AllowDegraded {
 		detail := "scan was degraded: "
 		var parts []string
@@ -300,7 +397,7 @@ func (b *Baseline) evidenceGates(d *Decision, sc *scorecard.Scorecard) {
 }
 
 // hardGates are conditions unacceptable at any score.
-func (b *Baseline) hardGates(d *Decision, sc *scorecard.Scorecard) {
+func (b *Baseline) hardGates(d *Decision, sc *scorecard.Scorecard, g gated) {
 	names := append([]string(nil), b.Mandatory...)
 	sort.Strings(names)
 	for _, name := range names {
@@ -338,19 +435,23 @@ func (b *Baseline) hardGates(d *Decision, sc *scorecard.Scorecard) {
 			})
 		}
 	}
-	check("critical", b.Critical, sc.Counts.Critical, sc.New.Critical)
-	check("high", b.High, sc.Counts.High, sc.New.High)
-	check("medium", b.Medium, sc.Counts.Medium, sc.New.Medium)
+	check("critical", b.Critical, g.counts.Critical, g.isNew.Critical)
+	check("high", b.High, g.counts.High, g.isNew.High)
+	check("medium", b.Medium, g.counts.Medium, g.isNew.Medium)
 }
 
 // scoreGates are absolute posture floors.
-func (b *Baseline) scoreGates(d *Decision, sc *scorecard.Scorecard) {
+func (b *Baseline) scoreGates(d *Decision, sc *scorecard.Scorecard, g gated) {
 	if b.MinimumScore != nil {
+		actual := fmt.Sprintf("%.0f", g.score)
+		if len(g.added) > 0 {
+			actual += ", not counting newly assessed " + strings.Join(g.added, ", ")
+		}
 		d.Checks = append(d.Checks, Check{
-			Gate: "score", Name: "overall score", Passed: sc.Score >= *b.MinimumScore,
-			Required: fmt.Sprintf(">= %.0f", *b.MinimumScore), Actual: fmt.Sprintf("%.0f", sc.Score),
+			Gate: "score", Name: "overall score", Passed: g.score >= *b.MinimumScore,
+			Required: fmt.Sprintf(">= %.0f", *b.MinimumScore), Actual: actual,
 			Verdict: VerdictBlock,
-			Detail:  fmt.Sprintf("overall posture %.0f is below the required baseline of %.0f", sc.Score, *b.MinimumScore),
+			Detail:  fmt.Sprintf("overall posture %.0f is below the required baseline of %.0f", g.score, *b.MinimumScore),
 		})
 	}
 
@@ -472,14 +573,18 @@ func (b *Baseline) dimensionNames() []string {
 	return names
 }
 
-func (b *Baseline) policyGates(d *Decision, sc *scorecard.Scorecard) {
+func (b *Baseline) policyGates(d *Decision, sc *scorecard.Scorecard, g gated) {
 	if b.BlockOnPolicyDeny == nil || !*b.BlockOnPolicyDeny {
 		return
 	}
+	actual := fmt.Sprintf("%d", g.blocking)
+	if held := sc.Policy.Blocking - g.blocking; held > 0 {
+		actual += fmt.Sprintf(", %d more in newly assessed %s", held, strings.Join(g.added, ", "))
+	}
 	d.Checks = append(d.Checks, Check{
-		Gate: "policy", Name: "policy denials", Passed: sc.Policy.Blocking == 0,
-		Required: "0", Actual: fmt.Sprintf("%d", sc.Policy.Blocking), Verdict: VerdictBlock,
-		Detail: fmt.Sprintf("%d finding(s) denied by policy", sc.Policy.Blocking),
+		Gate: "policy", Name: "policy denials", Passed: g.blocking == 0,
+		Required: "0", Actual: actual, Verdict: VerdictBlock,
+		Detail: fmt.Sprintf("%d finding(s) denied by policy", g.blocking),
 	})
 
 	// A policy that failed to evaluate has stopped enforcing. That is a

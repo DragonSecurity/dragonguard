@@ -283,6 +283,13 @@ pass an absolute floor on day one, but it can pass "no worse than yesterday"
 immediately — and that ratchet is what actually moves posture. A gate nobody
 can ever pass gets switched off within a week.
 
+**A new engine is reported before it is gated.** Adding coverage finds what
+was already there, and blocking the pull request that improved coverage is how
+engines get switched off. A dimension the recorded snapshot never assessed is
+shown in full but kept out of the floors, finding limits and policy denials
+until the next recorded snapshot includes it; mandatory conditions still apply
+from the first scan. See [docs/configuration.md](docs/configuration.md#a-new-engine-is-reported-before-it-is-gated).
+
 **`allow_degraded: false` is the default and it matters.** A dimension no
 engine covered is reported as *not assessed*, never as clean, and a scan that
 was missing engines cannot report a clean pass. A gate that passes because it

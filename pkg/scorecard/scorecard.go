@@ -74,6 +74,9 @@ type Dimension struct {
 	New       int    `json:"new"`
 	// WorstRisk is the highest Dragon Risk score in this dimension.
 	WorstRisk float64 `json:"worst_risk"`
+	// Denied counts policy denials of findings in this dimension, so a gate
+	// can tell which part of Policy.Blocking a dimension contributed.
+	Denied int `json:"denied,omitempty"`
 }
 
 // PolicyCounts summarizes policy decisions across the scan.
@@ -202,10 +205,20 @@ func Build(in Input) *Scorecard {
 
 	sc.Score = overallScore(sc.Dimensions)
 
+	dimOf := make(map[string]string, len(in.Findings))
+	for _, f := range in.Findings {
+		dimOf[f.Fingerprint] = f.Category.Dimension()
+	}
 	for _, ev := range in.Evaluations {
 		switch ev.Decision {
 		case policy.DecisionDeny:
 			sc.Policy.Blocking++
+			if name, ok := dimOf[ev.Fingerprint]; ok {
+				if dim, ok := sc.Dimensions[name]; ok && dim.Assessed {
+					dim.Denied++
+					sc.Dimensions[name] = dim
+				}
+			}
 		case policy.DecisionWarn:
 			sc.Policy.Warnings++
 		}
@@ -302,35 +315,60 @@ func overallScore(dims map[string]Dimension) float64 {
 	return math.Round(0.6*mean + 0.4*min)
 }
 
-// ComparableTo returns the overall score over the dimensions prev could also
-// have scored, and the names of those left out because prev never assessed them.
+// NewlyAssessed names the dimensions this scan assessed and prev never did,
+// sorted. It is empty when there is no previous scorecard to speak of: with
+// nothing recorded, every dimension is new and none of them is special.
 //
-// Looking somewhere for the first time is not a regression. Without this,
-// installing an engine lowers the overall score by whatever it finds, and the
-// gate blocks the pull request that improved coverage. The next recorded
-// snapshot includes the dimension, and from then on it ratchets normally. A
-// dimension prev assessed and this scan did not is left alone: the evidence
-// gates report lost coverage.
-func (s *Scorecard) ComparableTo(prev *Scorecard) (float64, []string) {
+// Looking somewhere for the first time is not a regression, and it is not the
+// change under review either. Without this distinction, installing an engine
+// lowers the overall score by whatever it finds and counts every finding as
+// new, and the gate blocks the pull request that improved coverage -- or, on a
+// hosted platform, every pull request in every repository at once. The next
+// recorded snapshot includes the dimension, and from then on it is gated
+// normally. A dimension prev assessed and this scan did not is not listed:
+// the evidence gates report lost coverage.
+func (s *Scorecard) NewlyAssessed(prev *Scorecard) []string {
 	if prev == nil || len(prev.Dimensions) == 0 {
-		return s.Score, nil
+		return nil
 	}
-	shared := make(map[string]Dimension, len(s.Dimensions))
 	var added []string
 	comparable := false
 	for name, d := range s.Dimensions {
-		if d.Assessed && !prev.Dimensions[name].Assessed {
-			added = append(added, name)
+		if !d.Assessed {
 			continue
 		}
-		shared[name] = d
-		comparable = comparable || d.Assessed
+		if prev.Dimensions[name].Assessed {
+			comparable = true
+			continue
+		}
+		added = append(added, name)
 	}
-	if len(added) == 0 || !comparable {
+	if !comparable {
 		// Nothing in common leaves nothing to compare but the totals.
-		return s.Score, nil
+		return nil
 	}
 	sort.Strings(added)
+	return added
+}
+
+// ComparableTo returns the overall score over the dimensions prev could also
+// have scored, and the names of those left out because prev never assessed
+// them. See NewlyAssessed.
+func (s *Scorecard) ComparableTo(prev *Scorecard) (float64, []string) {
+	added := s.NewlyAssessed(prev)
+	if len(added) == 0 {
+		return s.Score, nil
+	}
+	skip := make(map[string]bool, len(added))
+	for _, n := range added {
+		skip[n] = true
+	}
+	shared := make(map[string]Dimension, len(s.Dimensions))
+	for name, d := range s.Dimensions {
+		if !skip[name] {
+			shared[name] = d
+		}
+	}
 	return overallScore(shared), added
 }
 
