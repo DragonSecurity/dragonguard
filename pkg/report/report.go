@@ -336,7 +336,7 @@ func Text(w io.Writer, r *Result, opts Options) error {
 		}
 		fmt.Fprintf(w, "%s", label)
 		if r.Decision.HasPrevious {
-			fmt.Fprintf(w, "   %s", p.c(dim, fmt.Sprintf("posture %.0f (was %.0f)", r.Decision.Score, r.Decision.PreviousScore)))
+			fmt.Fprintf(w, "   %s", p.c(dim, postureLine(r.Decision)))
 		} else {
 			// Not "no baseline recorded". The baseline is .dragon-baseline.yaml
 			// and it is plainly loaded -- every threshold printed above came
@@ -519,4 +519,16 @@ func JSON(w io.Writer, r *Result) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(r)
+}
+
+// postureLine sets the score beside the previous one. When a dimension is
+// assessed for the first time, the two totals cover different ground, and
+// "81 (was 100)" reads as a regression that never happened: the like-for-like
+// number is given alongside.
+func postureLine(d *baseline.Decision) string {
+	if len(d.NewlyAssessed) == 0 {
+		return fmt.Sprintf("posture %.0f (was %.0f)", d.Score, d.PreviousScore)
+	}
+	return fmt.Sprintf("posture %.0f (was %.0f; %.0f not counting newly assessed %s)",
+		d.Score, d.PreviousScore, d.ComparableScore, strings.Join(d.NewlyAssessed, ", "))
 }

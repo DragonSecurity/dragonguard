@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DragonSecurity/dragonguard/pkg/baseline"
 	"github.com/DragonSecurity/dragonguard/pkg/finding"
 	"github.com/DragonSecurity/dragonguard/pkg/scorecard"
 )
@@ -57,5 +58,16 @@ func TestRuleIDIsNotRepeatedOnDependencyFindings(t *testing.T) {
 	})
 	if strings.Count(out, "CVE-2026-39408") != 1 {
 		t.Errorf("the identifier appears twice on a dependency finding:\n%s", out)
+	}
+}
+
+func TestPostureLineSeparatesNewlyAssessed(t *testing.T) {
+	d := &baseline.Decision{Score: 81, PreviousScore: 100, ComparableScore: 100, NewlyAssessed: []string{"ci"}}
+	if got, want := postureLine(d), "posture 81 (was 100; 100 not counting newly assessed ci)"; got != want {
+		t.Errorf("postureLine = %q, want %q", got, want)
+	}
+	d = &baseline.Decision{Score: 81, PreviousScore: 90, ComparableScore: 81}
+	if got, want := postureLine(d), "posture 81 (was 90)"; got != want {
+		t.Errorf("postureLine = %q, want %q", got, want)
 	}
 }

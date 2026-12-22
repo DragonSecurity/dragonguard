@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/DragonSecurity/dragonguard/pkg/finding"
+	"github.com/DragonSecurity/dragonguard/pkg/policy"
 	"github.com/DragonSecurity/dragonguard/pkg/scorecard"
 )
 
@@ -262,5 +263,126 @@ func TestNewlyAssessedDimensionIsNotARegression(t *testing.T) {
 	prev.Dimensions["ci"] = scorecard.Dimension{Score: 100, Assessed: true}
 	if d := b.Evaluate(dims(100, 30, true), prev, nil); d.Verdict != VerdictBlock {
 		t.Error("once recorded, the dimension must ratchet like any other")
+	}
+}
+
+// newEngineScan is a real scorecard: one clean code dimension already on
+// record, and a ci dimension a just-installed engine has found two new high
+// findings in, one of them denied by policy.
+func newEngineScan(t *testing.T, extra ...finding.Finding) (*scorecard.Scorecard, []finding.Finding) {
+	t.Helper()
+	fs := append([]finding.Finding{
+		{Fingerprint: "ci-1", Category: finding.CategoryCI, RiskRating: "high", RiskScore: 75, New: true},
+		{Fingerprint: "ci-2", Category: finding.CategoryCI, RiskRating: "high", RiskScore: 72, New: true},
+	}, extra...)
+	sc := scorecard.Build(scorecard.Input{
+		Findings:            fs,
+		Evaluations:         []policy.Evaluation{{Fingerprint: "ci-1", Decision: policy.DecisionDeny}},
+		AssessedDimensions:  map[string]bool{"code": true, "ci": true},
+		SupportedDimensions: map[string]bool{"code": true, "ci": true},
+	})
+	return sc, fs
+}
+
+func onRecord(dims ...string) *scorecard.Scorecard {
+	prev := &scorecard.Scorecard{Score: 100, Dimensions: map[string]scorecard.Dimension{}}
+	for _, n := range dims {
+		prev.Dimensions[n] = scorecard.Dimension{Name: n, Score: 100, Assessed: true}
+	}
+	return prev
+}
+
+// A new engine must not fail any gate on what it finds the first time it
+// runs: not the overall floor, not the new-finding allowance, not policy.
+// That is the difference between better coverage and every pull request on
+// every project blocked on the day the engine ships.
+func TestNewlyAssessedDimensionIsReportedNotGated(t *testing.T) {
+	yes := true
+	b := &Baseline{
+		MinimumScore:      ptrF(90),
+		High:              Limit{Maximum: ptrI(1), MaximumNew: ptrI(0)},
+		BlockOnPolicyDeny: &yes,
+	}
+	sc, fs := newEngineScan(t)
+	if sc.Score >= 90 || sc.New.High != 2 || sc.Policy.Blocking != 1 {
+		t.Fatalf("fixture does not exercise the gates: score %.0f, new high %d, denials %d",
+			sc.Score, sc.New.High, sc.Policy.Blocking)
+	}
+
+	d := b.Evaluate(sc, onRecord("code"), fs)
+	if d.Verdict != VerdictPass {
+		t.Fatalf("newly assessed ci gated: %v", d.Reasons)
+	}
+	if len(d.NewlyAssessed) != 1 || d.NewlyAssessed[0] != "ci" {
+		t.Errorf("NewlyAssessed = %v, want [ci]", d.NewlyAssessed)
+	}
+	var noted bool
+	for _, c := range d.Checks {
+		if c.Gate == "evidence" && c.NotEvaluated && c.Actual == "2 finding(s) reported, not yet gated" {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Errorf("withheld findings must be stated, not silent: %+v", d.Checks)
+	}
+
+	// Recorded once, the same findings are enforced like any others.
+	d = b.Evaluate(sc, onRecord("code", "ci"), fs)
+	failed := map[string]bool{}
+	for _, c := range d.Failures() {
+		failed[c.Name] = true
+	}
+	for _, want := range []string{"overall score", "high findings", "new high findings", "policy denials"} {
+		if !failed[want] {
+			t.Errorf("once ci is on record, %q must fail; failures: %v", want, d.Reasons)
+		}
+	}
+}
+
+// What the rest of the scan finds is gated exactly as before.
+func TestNewlyAssessedDimensionDoesNotShelterTheRest(t *testing.T) {
+	b := &Baseline{High: Limit{MaximumNew: ptrI(0)}}
+	code := finding.Finding{Fingerprint: "code-1", Category: finding.CategorySAST, RiskRating: "high", RiskScore: 80, New: true}
+	sc, fs := newEngineScan(t, code)
+	d := b.Evaluate(sc, onRecord("code"), fs)
+	if d.Verdict != VerdictBlock {
+		t.Fatal("a new high finding in code must still block")
+	}
+	for _, c := range d.Checks {
+		if c.Name == "new high findings" && c.Actual != "1" {
+			t.Errorf("new high counted %s, want 1 (code only)", c.Actual)
+		}
+	}
+}
+
+// Mandatory conditions hold at any score and are never grandfathered: a live
+// credential is no less live because the engine that found it is new.
+func TestNewlyAssessedDimensionStillMeetsMandatoryConditions(t *testing.T) {
+	b := &Baseline{Mandatory: []string{"no_active_secrets"}}
+	sc, fs := newEngineScan(t)
+	sc.Mandatory["no_active_secrets"] = false
+	if d := b.Evaluate(sc, onRecord("code"), fs); d.Verdict != VerdictBlock {
+		t.Error("a mandatory condition must block whatever dimension it came from")
+	}
+}
+
+// A rule written for the new dimension by name is enforced at once: somebody
+// wrote it for exactly this case.
+func TestExplicitRuleForNewlyAssessedDimensionApplies(t *testing.T) {
+	b := &Baseline{Dimensions: map[string]DimensionRule{"ci": {Minimum: ptrF(95)}}}
+	sc, fs := newEngineScan(t)
+	if d := b.Evaluate(sc, onRecord("code"), fs); d.Verdict != VerdictBlock {
+		t.Error("dimensions.ci.minimum must apply on the first ci scan")
+	}
+}
+
+// Nothing recorded: every dimension is new, so none is special, and the
+// gates behave exactly as they did before newly assessed dimensions existed.
+func TestNothingRecordedGatesEverything(t *testing.T) {
+	b := &Baseline{High: Limit{MaximumNew: ptrI(0)}}
+	sc, fs := newEngineScan(t)
+	d := b.Evaluate(sc, nil, fs)
+	if d.Verdict != VerdictBlock || len(d.NewlyAssessed) != 0 {
+		t.Errorf("verdict %s, newly assessed %v: with no snapshot nothing is withheld", d.Verdict, d.NewlyAssessed)
 	}
 }
