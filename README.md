@@ -306,7 +306,7 @@ could not look is not a gate.
 | deps.dev | OpenSSF Scorecard, dependency graph, versions | implemented |
 | OWASP ZAP | DAST | implemented |
 | Schemathesis | API property testing | implemented |
-| zizmor | GitHub Actions: unpinned actions, injection, permissions, triggers | implemented |
+| zizmor | GitHub and Forgejo Actions: unpinned actions, injection, permissions, triggers | implemented |
 
 ### How engines are found, and which fall back to Docker
 

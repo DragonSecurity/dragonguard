@@ -31,7 +31,7 @@ func tree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-func TestInputsAreWhatGitHubWouldRun(t *testing.T) {
+func TestInputsAreWhatAForgeWouldRun(t *testing.T) {
 	dir := tree(t, map[string]string{
 		".github/workflows/ci.yml":            "",
 		".github/workflows/rel.yaml":          "",
@@ -39,6 +39,8 @@ func TestInputsAreWhatGitHubWouldRun(t *testing.T) {
 		".github/workflows/nested/x.yml":      "",
 		"actions/build/action.yml":            "",
 		"sub/.github/workflows/never-run.yml": "",
+		".forgejo/workflows/ci.yml":           "",
+		"sub/.forgejo/workflows/never.yml":    "",
 		"node_modules/a/action.yml":           "",
 		"fixtures/action.yml":                 "",
 	})
@@ -46,7 +48,7 @@ func TestInputsAreWhatGitHubWouldRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{".github/workflows/ci.yml", ".github/workflows/rel.yaml", "actions/build/action.yml"}
+	want := []string{".forgejo/workflows/ci.yml", ".github/workflows/ci.yml", ".github/workflows/rel.yaml", "actions/build/action.yml"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("inputs = %v, want %v", got, want)
 	}
