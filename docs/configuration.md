@@ -86,7 +86,7 @@ engines:
     enabled: true                     # no binary; it queries deps.dev
 
   zizmor:
-    enabled: true                     # GitHub Actions; scores the ci dimension
+    enabled: true                     # GitHub and Forgejo Actions; scores the ci dimension
 
 # ---------------------------------------------------------------------------
 # Policy packs: files or directories. Relative paths resolve against this
@@ -786,6 +786,24 @@ looked up online, which zizmor does when `GH_TOKEN`, `GITHUB_TOKEN` or
 `ZIZMOR_GITHUB_TOKEN` is set and the scan is not `offline`. The evidence section
 says which set ran. If GitHub refuses, or a workflow does not parse, the
 findings that could be had are kept and the scan is reported as degraded.
+
+**Forgejo Actions are covered too.** `.forgejo/workflows` is audited as a
+translated copy, because zizmor does not know the `forgejo` and `forge`
+contexts or actions referenced by URL, and would underrate an injection it
+could not recognise. Findings point at the original file and line. Three things
+differ from GitHub:
+
+- Token permissions are not assessed. Forgejo ignores `permissions:`, so
+  `excessive-permissions` and `undocumented-permissions` are dropped: following
+  them would change nothing. A clean `ci` score says nothing about token scope.
+- Only offline audits run, since GitHub cannot answer for an action hosted
+  elsewhere.
+- An action referenced by URL keeps its host in the package name, as in
+  `data.forgejo.org/actions/checkout`, so a rule trusting `actions/` does not
+  extend to every host.
+
+A composite `action.yml` is treated as Forgejo's when it uses one of those
+contexts or a URL reference.
 
 An action is recorded as a package, so policies and acceptances can name one:
 

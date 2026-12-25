@@ -1,5 +1,6 @@
 // Package zizmor adapts zizmor, a static analyser for GitHub Actions, into
-// DragonGuard's Finding schema.
+// DragonGuard's Finding schema. Forgejo Actions workflows are audited too,
+// through a translation described in forgejo.go.
 //
 // A workflow is code that runs with a repository's credentials, and nothing
 // else here reads it as such: Trivy does not report on workflows, and a SAST
@@ -11,8 +12,10 @@ package zizmor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -61,7 +64,7 @@ func (s *Scanner) Available(_ context.Context, t scanner.Target) (bool, string) 
 		return true, ""
 	}
 	if len(files) == 0 {
-		return false, "no GitHub Actions workflows or actions to audit"
+		return false, "no GitHub or Forgejo Actions workflows or actions to audit"
 	}
 	return true, ""
 }
@@ -71,11 +74,28 @@ func (s *Scanner) Available(_ context.Context, t scanner.Target) (bool, string) 
 // zizmor enables them when it finds a token in the environment, so the same
 // commit can produce different findings on two machines. Known-vulnerable and
 // impostor-commit checks are among them, and their absence should be visible.
+//
+// Forgejo files are always audited offline, and without the permissions
+// audits. That is said too, so a clean result is not read as token scope
+// having been checked.
 func (s *Scanner) RulesFor(t scanner.Target) []string {
-	if online(t) {
-		return []string{"offline and online audits"}
+	var out []string
+	var github []string
+	var forgejo map[string]string
+	if files, err := inputs(t); err == nil {
+		github, forgejo, _ = split(t.Dir, files)
 	}
-	return []string{"offline audits only (online ones need GH_TOKEN and network access)"}
+	if len(github) > 0 || len(forgejo) == 0 {
+		if online(t) {
+			out = append(out, "offline and online audits")
+		} else {
+			out = append(out, "offline audits only (online ones need GH_TOKEN and network access)")
+		}
+	}
+	if len(forgejo) > 0 {
+		out = append(out, "Forgejo: offline audits only, token permissions not assessed")
+	}
+	return out
 }
 
 // online reports whether the online audits can run: a token was handed to
@@ -89,7 +109,53 @@ func online(t scanner.Target) bool {
 	return t.GitHubToken != ""
 }
 
-// Scan audits every workflow and action.
+// Scan audits every workflow and action, GitHub's and Forgejo's separately. A
+// failure in one does not cost the findings of the other.
+func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding, error) {
+	files, err := inputs(t)
+	if err != nil {
+		return nil, fmt.Errorf("find workflows: %w", err)
+	}
+	github, forgejo, splitErr := split(t.Dir, files)
+	out, githubErr := audit(ctx, t, github, online(t))
+	translated, forgejoErr := auditForgejo(ctx, t, forgejo)
+	return append(out, translated...), errors.Join(splitErr, githubErr, forgejoErr)
+}
+
+// auditForgejo audits a translated copy of files.
+//
+// Always offline: Forgejo resolves an action on its own instance or on the
+// host it names, so asking GitHub about the same owner and name could answer
+// for a different repository.
+func auditForgejo(ctx context.Context, t scanner.Target, files map[string]string) ([]finding.Finding, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	tmp, err := os.MkdirTemp("", "dragon-zizmor-")
+	if err != nil {
+		return nil, fmt.Errorf("audit Forgejo workflows: %w", err)
+	}
+	defer os.RemoveAll(tmp)
+	if err := writeMirror(tmp, t.Dir, files); err != nil {
+		return nil, fmt.Errorf("audit Forgejo workflows: %w", err)
+	}
+
+	// Absolute paths, with zizmor still running in the scan root, so that a
+	// relative --config in the engine's args keeps working.
+	paths := make([]string, 0, len(files))
+	for f := range files {
+		paths = append(paths, filepath.Join(tmp, filepath.FromSlash(f)))
+	}
+	sort.Strings(paths)
+	fs, err := audit(ctx, t, paths, false)
+	if err != nil {
+		// Name the file as the reader knows it.
+		err = errors.New(strings.ReplaceAll(err.Error(), tmp+string(filepath.Separator), ""))
+	}
+	return fromMirror(fs, tmp, files), err
+}
+
+// audit runs zizmor over files.
 //
 // The first pass is strict: left to its defaults zizmor skips a workflow it
 // cannot parse, warns on stderr and exits zero, which would report an unread
@@ -97,17 +163,12 @@ func online(t scanner.Target) bool {
 // refusing an online audit -- a lenient offline pass keeps whatever evidence
 // can still be had. The error is returned with it, so the dimension reads as
 // not assessed and the scan as degraded while the findings are kept.
-func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding, error) {
-	files, err := inputs(t)
-	if err != nil {
-		return nil, fmt.Errorf("find workflows: %w", err)
-	}
+func audit(ctx context.Context, t scanner.Target, files []string, online bool) ([]finding.Finding, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
-
 	strict := []string{"--strict-collection"}
-	if !online(t) {
+	if !online {
 		strict = append(strict, "--offline")
 	}
 	log, err := run(ctx, t, files, strict...)
@@ -150,8 +211,8 @@ func run(ctx context.Context, t scanner.Target, files []string, flags ...string)
 //
 // Collected here rather than by handing zizmor the directory, because it has
 // no exclude flag: an ignored fixture that does not parse would otherwise fail
-// the strict pass. Only the root .github/workflows counts, since that is the
-// only one GitHub runs; a composite action can live anywhere.
+// the strict pass. Only a workflows directory at the root counts, since that is
+// the only one a forge runs; a composite action can live anywhere.
 func inputs(t scanner.Target) ([]string, error) {
 	var skip ignore.Matcher
 	if t.Config != nil {
@@ -197,7 +258,7 @@ func isInput(rel string) bool {
 	if name == "action.yml" || name == "action.yaml" {
 		return true
 	}
-	return dir == ".github/workflows" &&
+	return (dir == ".github/workflows" || dir == forgejoWorkflows) &&
 		(strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml"))
 }
 
