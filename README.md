@@ -310,9 +310,22 @@ could not look is not a gate.
 
 ### How engines are found, and which fall back to Docker
 
-Engines are installed separately and looked up on `PATH`; `dragon engines`
-reports which are actually available here, and a missing one degrades a scan
-rather than failing it.
+`dragon engines` reports which are actually available here, and a missing one
+degrades a scan rather than failing it. To install what is missing:
+
+```sh
+dragon engines --install
+```
+
+That covers Trivy, OpenGrep, Gitleaks, OSV-Scanner and zizmor on macOS and
+Linux, about 300 MB. The version and SHA-256 of each are built into the
+`dragon` release, and a download that does not match is not installed. They go
+in `~/.local/share/dragon/engines` (or under `XDG_DATA_HOME`), so nothing needs
+`sudo`. `--dir` installs somewhere else, such as a directory in an image.
+
+**An engine on `PATH` always wins**, so one you installed yourself is left
+alone and stays the one used. After updating `dragon`, run the command again:
+it replaces only the engines whose pinned version moved.
 
 **The two DAST engines fall back to their official container** when the CLI is
 absent, because that is how most people have them: ZAP via
@@ -401,13 +414,14 @@ engines:
 
 ```yaml
 - run: go install github.com/DragonSecurity/dragonguard/cmd/dragon@latest
+- run: dragon engines --install
 - run: dragon scan --format sarif --output dragon.sarif
 - uses: github/codeql-action/upload-sarif@v3
   with: {sarif_file: dragon.sarif}
 ```
 
-The engines dragon drives are installed separately; `dragon engines` reports
-which of them it can find, and a scan says which were missing rather than
+`dragon engines --install` fetches the engines at the versions this `dragon` was
+tested with; `dragon engines` reports which it can find, and a scan says which were missing rather than
 quietly scoring as though nothing was wrong.
 
 Dragon Risk is carried in SARIF's `security-severity` rather than the `level`
@@ -438,6 +452,7 @@ dragon findings list --kev --fixable --new
 dragon findings show <cve|fingerprint>
 
 dragon engines                  what can run here
+dragon engines --install        install the engines that are missing
 dragon init                     scaffold a project
 dragon update                   replace this binary with the latest release
 dragon update --check           report whether a newer release exists

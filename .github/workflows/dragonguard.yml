@@ -14,21 +14,6 @@ concurrency:
   group: dragonguard-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Pinned, because a scanner that changes underneath you changes every
-  # verdict it produces. The "# renovate:" comments are what let Renovate see
-  # these -- without one, a pin is an opaque string and drifts by hand.
-  # renovate: datasource=github-releases depName=aquasecurity/trivy
-  TRIVY_VERSION: "0.77.0"
-  # renovate: datasource=github-releases depName=gitleaks/gitleaks
-  GITLEAKS_VERSION: "8.30.1"
-  # renovate: datasource=github-releases depName=google/osv-scanner
-  OSV_VERSION: "2.8.0"
-  # renovate: datasource=github-releases depName=opengrep/opengrep
-  OPENGREP_VERSION: "2.2.0"
-  # renovate: datasource=github-releases depName=zizmorcore/zizmor
-  ZIZMOR_VERSION: "1.33.1"
-
 jobs:
   gate:
     # main requires a status check called "gate", and this name is what sets it.
@@ -60,40 +45,25 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Install engines
-        env:
-          # Only for verifying zizmor's build attestation below.
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          bin=/usr/local/bin
-
-          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
-            | sudo tar -xz -C "$bin" trivy
-
-          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-            | sudo tar -xz -C "$bin" gitleaks
-
-          sudo curl -fsSL -o "$bin/osv-scanner" \
-            "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
-          sudo chmod +x "$bin/osv-scanner"
-
-          sudo curl -fsSL -o "$bin/opengrep" \
-            "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_x86"
-          sudo chmod +x "$bin/opengrep"
-
-          # Verified against the publisher's build attestation, so unlike a
-          # checksum there is nothing here for a version bump to leave stale.
-          zizmor_archive="$RUNNER_TEMP/zizmor.tar.gz"
-          curl -fsSL -o "$zizmor_archive" \
-            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
-          gh attestation verify "$zizmor_archive" --repo zizmorcore/zizmor
-          sudo tar -xzf "$zizmor_archive" -C "$bin" zizmor
-
-          trivy --version && gitleaks version && osv-scanner --version && opengrep --version && zizmor --version
-
       - name: Build
         run: go build ./... && go build -o bin/dragon ./cmd/dragon
+
+      # The versions are in pkg/engines, pinned because a scanner that changes
+      # underneath you changes every verdict it produces. --force so a copy the
+      # runner image happens to ship is never the one that gets tested.
+      - name: Install engines
+        env:
+          # Only raises the API rate limit for the checksum comparison.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Needs the publishers' APIs, so only when a pin changes. Every
+          # download is checked against its pin regardless.
+          git diff --quiet origin/main HEAD -- pkg/engines || go run ./tools/enginelock -check
+          bin/dragon engines --install --force --dir "$HOME/engines"
+          export PATH="$HOME/engines:$PATH"
+          echo "$HOME/engines" >> "$GITHUB_PATH"
+          trivy --version && gitleaks version && osv-scanner --version && opengrep --version && zizmor --version
 
       - name: Test
         run: go test ./... -race
@@ -101,7 +71,7 @@ jobs:
       - name: Vet and format
         run: |
           go vet ./...
-          test -z "$(gofmt -l cmd pkg)" || { echo "gofmt found unformatted files:"; gofmt -l cmd pkg; exit 1; }
+          test -z "$(gofmt -l cmd pkg tools)" || { echo "gofmt found unformatted files:"; gofmt -l cmd pkg tools; exit 1; }
 
       - name: Validate rules and policies
         run: |
