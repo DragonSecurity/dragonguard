@@ -1,16 +1,22 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/DragonSecurity/dragonguard/pkg/config"
+	"github.com/DragonSecurity/dragonguard/pkg/engines"
 	"github.com/DragonSecurity/dragonguard/pkg/pipeline"
 	"github.com/DragonSecurity/dragonguard/pkg/scanner"
 )
@@ -37,41 +43,101 @@ func gitBranch() (string, error) {
 }
 
 func newEnginesCmd() *cobra.Command {
-	return &cobra.Command{
+	var (
+		install, force bool
+		dir            string
+	)
+	cmd := &cobra.Command{
 		Use:   "engines",
-		Short: "Show which security engines are available on this machine",
+		Short: "Show which security engines are available, or install them",
 		Long: `Lists every engine adapter and whether it can run here.
 
 A missing engine degrades a scan rather than failing it, so this is the
-command that tells you which dimensions your gate is currently blind to.`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			// Availability depends on configuration as well as installation,
-			// so the real project config is loaded rather than a bare default.
-			dir, _ := os.Getwd()
-			cfg, err := config.Load("", dir)
-			if err != nil {
-				return err
-			}
-			target := scanner.Target{Dir: dir, Config: cfg}
+command that tells you which dimensions your gate is currently blind to.
 
-			reg := pipeline.DefaultRegistry()
-			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ENGINE\tSTATUS\tCOVERS")
-			for _, s := range reg.All() {
-				ok, reason := s.Available(cmd.Context(), target)
-				status := "available"
-				if !ok {
-					status = reason
+--install downloads the engines that are missing: Trivy, Gitleaks,
+OSV-Scanner, OpenGrep and zizmor, about 300 MB in all. The version and SHA-256
+of each are built into this release of dragon, and a download that does not
+match is not installed. They go in a directory of your own, so nothing needs
+sudo. An engine already on PATH is left alone and stays the one used.
+
+ZAP and Schemathesis are not installed. They run from their official
+containers, which needs docker.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !install {
+				if force || dir != "" {
+					return errors.New("--force and --dir only mean something with --install")
 				}
-				var cats []string
-				for _, c := range s.Categories() {
-					cats = append(cats, string(c))
-				}
-				fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name(), status, strings.Join(cats, ", "))
+				return listEngines(cmd)
 			}
-			return w.Flush()
+			return installEngines(cmd.Context(), cmd.OutOrStdout(), dir, force)
 		},
 	}
+	cmd.Flags().BoolVar(&install, "install", false, "install the engines that are missing")
+	cmd.Flags().BoolVar(&force, "force", false, "with --install, install the pinned build even if PATH already has the engine")
+	cmd.Flags().StringVar(&dir, "dir", "", "with --install, install here instead (dragon then finds them only if it is on PATH)")
+	return cmd
+}
+
+func installEngines(ctx context.Context, out io.Writer, dir string, force bool) error {
+	home, err := engines.DefaultDir()
+	if err != nil && dir == "" {
+		return err
+	}
+	if dir == "" {
+		dir = home
+	}
+	if dir, err = filepath.Abs(dir); err != nil {
+		return err
+	}
+	err = engines.Install(ctx, engines.All(), engines.Options{
+		Dir: dir, Platform: runtime.GOOS + "/" + runtime.GOARCH, Force: force,
+		Log: func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) },
+	})
+	if dir != home && !slices.Contains(filepath.SplitList(os.Getenv("PATH")), dir) {
+		fmt.Fprintf(out, "\n%s is not on PATH, so dragon will not find engines there until it is\n", dir)
+	}
+	if _, lerr := exec.LookPath("docker"); lerr != nil {
+		fmt.Fprintln(out, "\ndocker is not on PATH; ZAP and Schemathesis need it, or their own CLI, for DAST")
+	}
+	return err
+}
+
+func listEngines(cmd *cobra.Command) error {
+	// Availability depends on configuration as well as installation,
+	// so the real project config is loaded rather than a bare default.
+	dir, _ := os.Getwd()
+	cfg, err := config.Load("", dir)
+	if err != nil {
+		return err
+	}
+	target := scanner.Target{Dir: dir, Config: cfg}
+
+	reg := pipeline.DefaultRegistry()
+	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ENGINE\tSTATUS\tCOVERS")
+	for _, s := range reg.All() {
+		ok, reason := s.Available(cmd.Context(), target)
+		status := "available"
+		if !ok {
+			status = reason
+		}
+		var cats []string
+		for _, c := range s.Categories() {
+			cats = append(cats, string(c))
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", s.Name(), status, strings.Join(cats, ", "))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, e := range engines.All() {
+		if engines.Outdated(e.Binary, runtime.GOOS+"/"+runtime.GOARCH) {
+			fmt.Fprintf(cmd.OutOrStdout(), "\n%s was installed by an earlier dragon; this one pins %s. Run `dragon engines --install`\n", e.Binary, e.Version)
+		}
+	}
+	return nil
 }
 
 func newInitCmd() *cobra.Command {

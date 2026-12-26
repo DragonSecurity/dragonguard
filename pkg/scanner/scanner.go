@@ -10,12 +10,12 @@ package scanner
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/DragonSecurity/dragonguard/pkg/config"
+	"github.com/DragonSecurity/dragonguard/pkg/engines"
 	"github.com/DragonSecurity/dragonguard/pkg/finding"
 )
 
@@ -369,11 +369,12 @@ func Collect(results []Result, now time.Time) []finding.Finding {
 	return out
 }
 
-// LookPath reports whether a binary is on PATH, and a usable reason if not.
+// LookPath reports where an engine binary is, and a usable reason if it is
+// neither on PATH nor installed by `dragon engines --install`.
 func LookPath(bin string) (string, bool, string) {
-	p, err := exec.LookPath(bin)
-	if err != nil {
-		return "", false, fmt.Sprintf("%s not found on PATH", bin)
+	p, ok := engines.Find(bin)
+	if !ok {
+		return "", false, fmt.Sprintf("%s not found; `dragon engines --install` installs it", bin)
 	}
 	return p, true, ""
 }

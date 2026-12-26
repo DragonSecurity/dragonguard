@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/DragonSecurity/dragonguard/pkg/engines"
 )
 
 // An engine runs with an environment built from an allowlist, never with the
@@ -156,6 +158,9 @@ func Environ(engine string, environ []string, extra map[string]string) []string 
 // allowlisted environment rather than an inherited one. Every engine launches
 // through it; an exec.Command anywhere else in an adapter is a leak.
 func Command(ctx context.Context, engine string, t Target, bin string, args ...string) *exec.Cmd {
+	if p, ok := engines.Find(bin); ok {
+		bin = p
+	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = Environ(engine, os.Environ(), t.engineExtra(engine))
 	return cmd

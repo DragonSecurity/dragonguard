@@ -2,7 +2,7 @@ BINARY := bin/dragon
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all build test lint fmt vet clean install scan selfcheck
+.PHONY: all build test lint fmt vet clean install scan selfcheck engines-lock
 
 all: fmt vet test build
 
@@ -35,6 +35,10 @@ vet:
 selfcheck: build
 	opengrep scan --config rules --validate
 	$(BINARY) policy test policies
+
+# Rewrite the engine checksums after a version bump in pkg/engines/engines.go.
+engines-lock:
+	go run ./tools/enginelock
 
 # DragonGuard scanning itself.
 scan: build
