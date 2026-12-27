@@ -100,14 +100,8 @@ type vulnerability struct {
 			Name      string `json:"name"`
 			PURL      string `json:"purl"`
 		} `json:"package"`
-		Ranges []struct {
-			Type   string `json:"type"`
-			Events []struct {
-				Introduced string `json:"introduced"`
-				Fixed      string `json:"fixed"`
-			} `json:"events"`
-		} `json:"ranges"`
-		DatabaseSpecific map[string]any `json:"database_specific"`
+		Ranges           []affectedRange `json:"ranges"`
+		DatabaseSpecific map[string]any  `json:"database_specific"`
 	} `json:"affected"`
 	References []struct {
 		Type string `json:"type"`
@@ -222,8 +216,9 @@ func (s *Scanner) fromPackage(p pkgResult, sourcePath string, analysed map[strin
 			References: referenceURLs(v),
 		}
 
-		if fixed := earliestFix(v, p.Package.Name); fixed != "" {
-			f.Analysis.FixAvailable = true
+		fixed, available := fixFor(v, p.Package.Name, p.Package.Version)
+		f.Analysis.FixAvailable = available
+		if fixed != "" {
 			f.Analysis.FixedVersion = fixed
 			f.Analysis.MinimalUpgrade = fmt.Sprintf("%s %s -> %s", p.Package.Name, p.Package.Version, fixed)
 		}
@@ -404,27 +399,6 @@ func severityFor(v vulnerability, g *group) finding.Severity {
 		}
 	}
 	return finding.SeverityMedium
-}
-
-// earliestFix returns the first version that resolves the vulnerability.
-//
-// OSV expresses affected ranges as introduced/fixed event pairs. The earliest
-// fixed event is the smallest upgrade that clears this advisory, which is what
-// a developer wants over "upgrade to latest".
-func earliestFix(v vulnerability, pkgName string) string {
-	for _, aff := range v.Affected {
-		if aff.Package.Name != "" && !strings.EqualFold(aff.Package.Name, pkgName) {
-			continue
-		}
-		for _, r := range aff.Ranges {
-			for _, e := range r.Events {
-				if e.Fixed != "" {
-					return e.Fixed
-				}
-			}
-		}
-	}
-	return ""
 }
 
 func purlFor(v vulnerability, pkgName string) string {
