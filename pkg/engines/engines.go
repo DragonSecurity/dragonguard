@@ -20,7 +20,7 @@ const (
 	// renovate: datasource=github-releases depName=gitleaks/gitleaks
 	gitleaksVersion = "8.30.1"
 	// renovate: datasource=github-releases depName=google/osv-scanner
-	osvVersion = "2.8.0"
+	osvVersion = "2.8.1"
 	// renovate: datasource=github-releases depName=opengrep/opengrep
 	opengrepVersion = "2.2.0"
 	// renovate: datasource=github-releases depName=zizmorcore/zizmor
