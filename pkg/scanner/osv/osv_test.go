@@ -110,39 +110,12 @@ func TestCalledMeansReachable(t *testing.T) {
 	}
 }
 
-// The earliest fixed version is the smallest upgrade that clears the advisory,
+// The first fixed release is the smallest upgrade that clears the advisory,
 // which is more useful than "upgrade to latest".
 func TestEarliestFixIsChosen(t *testing.T) {
-	v := vulnerability{}
-	v.Affected = []struct {
-		Package struct {
-			Ecosystem string `json:"ecosystem"`
-			Name      string `json:"name"`
-			PURL      string `json:"purl"`
-		} `json:"package"`
-		Ranges []struct {
-			Type   string `json:"type"`
-			Events []struct {
-				Introduced string `json:"introduced"`
-				Fixed      string `json:"fixed"`
-			} `json:"events"`
-		} `json:"ranges"`
-		DatabaseSpecific map[string]any `json:"database_specific"`
-	}{{}}
-	v.Affected[0].Package.Name = "lodash"
-	v.Affected[0].Ranges = append(v.Affected[0].Ranges, struct {
-		Type   string `json:"type"`
-		Events []struct {
-			Introduced string `json:"introduced"`
-			Fixed      string `json:"fixed"`
-		} `json:"events"`
-	}{Events: []struct {
-		Introduced string `json:"introduced"`
-		Fixed      string `json:"fixed"`
-	}{{Introduced: "0"}, {Fixed: "4.17.12"}, {Fixed: "4.17.21"}}})
-
-	if got := earliestFix(v, "lodash"); got != "4.17.12" {
-		t.Errorf("earliestFix = %q, want the smallest upgrade 4.17.12", got)
+	v := advisory(t, "lodash", semverRange(`{"introduced":"0"},{"fixed":"4.17.12"},{"fixed":"4.17.21"}`))
+	if got, _ := fixFor(v, "lodash", "4.17.11"); got != "4.17.12" {
+		t.Errorf("fix = %q, want the smallest upgrade 4.17.12", got)
 	}
 }
 
