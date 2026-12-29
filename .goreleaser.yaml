@@ -51,6 +51,10 @@ changelog:
       - "^chore\\(deps\\):"
 
 release:
+  # The release workflow signs the draft and then publishes it. A run that
+  # failed in between is started over rather than leaving two drafts.
+  draft: true
+  replace_existing_draft: true
   prerelease: auto
   footer: |
     ## Install

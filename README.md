@@ -91,6 +91,31 @@ release before writing anything, and refuses to touch a binary that Homebrew
 or Nix installed, since overwriting one in place leaves the manager convinced
 it installed a version that is no longer there.
 
+### Verifying a download
+
+Releases after v0.12.0 are signed by the workflow that built them. A checksum
+only shows that a file matches the page it came from; this shows that it was
+built here, from that tag. With the GitHub CLI, signed in to any account:
+
+```sh
+gh attestation verify dragonguard_0.13.0_linux_amd64.tar.gz \
+  --repo DragonSecurity/dragonguard \
+  --signer-workflow DragonSecurity/dragonguard/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.13.0
+```
+
+Or with [cosign](https://docs.sigstore.dev/cosign/), and no account, using
+`provenance.sigstore.json` from the same release:
+
+```sh
+cosign verify-blob-attestation dragonguard_0.13.0_linux_amd64.tar.gz \
+  --bundle provenance.sigstore.json --type slsaprovenance1 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/DragonSecurity/dragonguard/.github/workflows/release.yml@refs/tags/v0.13.0
+```
+
+`dragon update` checks the checksum, not the signature.
+
 ## Quick start
 
 ```sh
