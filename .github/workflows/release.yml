@@ -22,11 +22,38 @@ jobs:
   goreleaser:
     name: goreleaser
     runs-on: ubuntu-latest
+    # Holds the Apple credentials, and only a v* tag may use it. Whoever has
+    # the certificate can sign software in our name.
+    environment: release
     permissions:
       contents: write # create the release and upload its assets
       id-token: write # prove to Sigstore which workflow is signing
       attestations: write # store the signature with the repository
+    env:
+      # An exact version, because this program is handed the certificate.
+      # renovate: datasource=github-releases depName=goreleaser/goreleaser
+      GORELEASER_VERSION: "2.20.7"
     steps:
+      # goreleaser skips whatever it has no credentials for and carries on, so
+      # a missing one is caught here.
+      - name: Check the Apple credentials are set
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+        run: |
+          missing=0
+          for name in MACOS_SIGN_P12 MACOS_SIGN_PASSWORD \
+            MACOS_NOTARY_ISSUER_ID MACOS_NOTARY_KEY_ID MACOS_NOTARY_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the release environment"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # goreleaser builds the changelog from commit history, so a shallow
@@ -46,10 +73,16 @@ jobs:
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
-          args: release --clean
+          version: v${{ env.GORELEASER_VERSION }}
+          # Apple gets up to 20 minutes for each of the two Mac binaries.
+          args: release --clean --timeout 60m
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
 
       # goreleaser leaves the release as a draft (.goreleaser.yaml), and it is
       # published only once it is signed. A published release may be immutable,
@@ -62,7 +95,7 @@ jobs:
             dist/*.tar.gz
             dist/checksums.txt
 
-      - name: Publish with the signature
+      - name: Attach the signature to the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -73,4 +106,49 @@ jobs:
           # neither a GitHub account nor GitHub's API.
           cp "$BUNDLE" dist/provenance.sigstore.json
           gh release upload "$TAG" dist/provenance.sigstore.json
-          gh release edit "$TAG" --draft=false
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: dist/*_darwin_*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # goreleaser reports a notarization that ran out of time as a line in its log
+  # and succeeds. Only a Mac can ask Apple whether a program was accepted. If
+  # Apple was only slow, re-running this job is enough: the draft is waiting.
+  mac:
+    name: Mac binaries are notarized
+    needs: goreleaser
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+
+      - name: Ask Apple about each binary
+        run: |
+          for arch in amd64 arm64; do
+            mkdir "$arch"
+            tar -xzf dragonguard_*_darwin_"$arch".tar.gz -C "$arch" dragon
+            codesign --verify --strict --check-notarization -R=notarized "$arch/dragon"
+            codesign --display --verbose=2 "$arch/dragon"
+          done
+          # Signing rewrites the file, so check that it still starts.
+          ./arm64/dragon --version
+
+  publish:
+    name: publish
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # turn the draft into a release
+    steps:
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false

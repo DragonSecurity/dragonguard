@@ -28,6 +28,28 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
+# macOS blocks a downloaded program that Apple has not checked. This signs the
+# Mac binaries before they are archived, so the checksums and the provenance
+# cover what people actually run. Skipped where there is no certificate, as in a
+# local snapshot; the release workflow refuses to start without one.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      # The default is the project name, which matches no build here and would
+      # skip signing without an error.
+      ids: [dragon]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        # Running out of time only logs a line, so the workflow asks Apple
+        # again before it publishes.
+        wait: true
+        timeout: 20m
+
 archives:
   - id: dragon
     formats: [tar.gz]
