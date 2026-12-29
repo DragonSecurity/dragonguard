@@ -140,3 +140,23 @@ func TestShortKeepsTheDigestOnlyWhenThereIsNoTag(t *testing.T) {
 		}
 	}
 }
+
+func TestUntaggedBases(t *testing.T) {
+	got := UntaggedBases([]byte(`ARG RUN_ON=debian
+FROM golang AS build
+RUN x
+FROM node:26 AS ui
+FROM alpine@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a AS pinned
+FROM localhost:5000/tools AS tools
+FROM ${UNKNOWN} AS unknown
+FROM scratch AS empty
+FROM ${RUN_ON}:latest
+COPY --from=build /x /x
+COPY --from=tools /y /y
+COPY --from=busybox /bin/sh /sh
+`))
+	want := []Base{{Image: "golang", Line: 2}, {Image: "localhost:5000/tools", Line: 6}, {Image: "debian:latest", Line: 9, Shipped: true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}

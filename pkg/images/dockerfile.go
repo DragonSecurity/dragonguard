@@ -2,6 +2,7 @@ package images
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -41,9 +42,9 @@ func readDockerfile(raw []byte) []named {
 	}
 	baseOf := make([]int, len(stages))
 	var out []named
-	external := func(ref string, line int, shipped bool) {
-		if ref != "" && !strings.EqualFold(ref, "scratch") {
-			out = append(out, named{image: ref, line: line, shipped: shipped})
+	external := func(n named) {
+		if n.image != "" && !strings.EqualFold(n.image, "scratch") {
+			out = append(out, n)
 		}
 	}
 
@@ -61,7 +62,7 @@ func readDockerfile(raw []byte) []named {
 					internal[n] = true
 				}
 			} else {
-				external(u.image, u.line, false)
+				external(u)
 			}
 		}
 		if s.name != "" {
@@ -80,10 +81,40 @@ func readDockerfile(raw []byte) []named {
 	}
 	for i, s := range stages {
 		if baseOf[i] < 0 {
-			external(s.base, s.line, ships[i])
+			external(named{image: s.base, line: s.line, shipped: ships[i], from: true})
 		}
 	}
 	return out
+}
+
+// Base is an image from outside the Dockerfile that a stage starts from.
+type Base struct {
+	Image string
+	Line  int
+	// Shipped is as in Reference: false for one used only while building.
+	Shipped bool
+}
+
+// UntaggedBases returns the base images a Dockerfile leaves to whatever
+// "latest" means on the day, in the order they are written.
+func UntaggedBases(raw []byte) []Base {
+	var out []Base
+	for _, n := range readDockerfile(raw) {
+		if n.from && Valid(n.image) && untagged(n.image) {
+			out = append(out, Base{Image: n.image, Line: n.line, Shipped: n.shipped})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Line < out[j].Line })
+	return out
+}
+
+func untagged(image string) bool {
+	if strings.Contains(image, "@") {
+		return false
+	}
+	// Past the last slash, because a registry's port also follows a colon.
+	_, tag, _ := strings.Cut(image[strings.LastIndex(image, "/")+1:], ":")
+	return tag == "" || tag == "latest"
 }
 
 func parseStages(src string) []stage {

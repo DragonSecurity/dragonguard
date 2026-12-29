@@ -44,6 +44,8 @@ type named struct {
 	image   string
 	line    int
 	shipped bool
+	// from says a stage starts from it, rather than only copying out of it.
+	from bool
 }
 
 // refPattern is what an image reference may contain. Its first character also
