@@ -29,6 +29,9 @@ func New() *Scanner { return &Scanner{} }
 
 func (s *Scanner) Name() string { return "trivy" }
 
+// ScansImages marks Trivy as able to read a container image.
+func (s *Scanner) ScansImages() bool { return true }
+
 func (s *Scanner) Categories() []finding.Category {
 	return []finding.Category{
 		finding.CategorySCA,
@@ -213,8 +216,13 @@ func (s *Scanner) ScanWithGraph(ctx context.Context, t scanner.Target) ([]findin
 	)
 
 	if t.Config != nil {
-		for _, ig := range t.Config.Ignore {
-			args = append(args, "--skip-dirs", ig)
+		// The ignore list names paths in the repository. Inside an image the
+		// same words mean something else: a project ignoring its own bin/
+		// would have the image's /bin skipped, and nothing would say so.
+		if t.Image == "" {
+			for _, ig := range t.Config.Ignore {
+				args = append(args, "--skip-dirs", ig)
+			}
 		}
 		if ec, ok := t.Config.Engines["trivy"]; ok {
 			args = append(args, ec.Args...)

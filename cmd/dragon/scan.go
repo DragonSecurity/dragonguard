@@ -100,7 +100,7 @@ func addScanFlags(cmd *cobra.Command, f *scanFlags) {
 	fs.StringSliceVar(&f.only, "engine", nil, "restrict to named engines (repeatable)")
 	fs.BoolVar(&f.offline, "offline", false, "disable all network access, including threat intelligence")
 	fs.BoolVar(&f.record, "record", false, "save this scan as the new baseline snapshot")
-	fs.StringVar(&f.image, "image", "", "scan a container image instead of a directory")
+	fs.StringVar(&f.image, "image", "", "scan a container image, and nothing in the directory")
 	fs.StringVar(&f.failOn, "fail-on", "", "override the gate: block at or above this risk rating (critical, high, medium, low)")
 	fs.BoolVarP(&f.quiet, "quiet", "q", false, "suppress progress output")
 	fs.BoolVar(&f.showAll, "all", false, "include low and informational findings in the report")
