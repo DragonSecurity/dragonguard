@@ -335,14 +335,18 @@ func (s *Scorecard) NewlyAssessed(prev *Scorecard) []string {
 	var added []string
 	comparable := false
 	// The container dimension was already assessed, from whatever OS packages
-	// the tree held. Reading the images for the first time is still looking
+	// the tree held, and ci from the repository's own workflows. Reading the
+	// images or the actions they use for the first time is still looking
 	// somewhere new.
-	firstImages := s.readImages() && !prev.readImages()
+	first := map[string]bool{
+		"container": s.ran(EngineImages) && !prev.ran(EngineImages),
+		"ci":        s.ran(EngineComposite) && !prev.ran(EngineComposite),
+	}
 	for name, d := range s.Dimensions {
 		if !d.Assessed {
 			continue
 		}
-		if prev.Dimensions[name].Assessed && !(firstImages && name == "container") {
+		if prev.Dimensions[name].Assessed && !first[name] {
 			comparable = true
 			continue
 		}
@@ -359,9 +363,13 @@ func (s *Scorecard) NewlyAssessed(prev *Scorecard) []string {
 // EngineImages names the pass over the images a repository is built from.
 const EngineImages = "images"
 
-// readImages reports whether that pass ran, even if it did not finish.
-func (s *Scorecard) readImages() bool {
-	return slices.Contains(s.EnginesRun, EngineImages) || slices.Contains(s.EnginesFailed, EngineImages)
+// EngineComposite names the pass over the actions and reusable workflows a
+// repository uses from other repositories.
+const EngineComposite = "composite"
+
+// ran reports whether a pass ran, even if it did not finish.
+func (s *Scorecard) ran(pass string) bool {
+	return slices.Contains(s.EnginesRun, pass) || slices.Contains(s.EnginesFailed, pass)
 }
 
 // ComparableTo returns the overall score over the dimensions prev could also

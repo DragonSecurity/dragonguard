@@ -48,6 +48,45 @@ type EngineConfig struct {
 	Rules []string `yaml:"rules,omitempty" json:"rules,omitempty"`
 	// Timeout in seconds; 0 means the engine default.
 	Timeout int `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	// Composite is for zizmor only. See CompositeConfig.
+	Composite *CompositeConfig `yaml:"composite,omitempty" json:"composite,omitempty"`
+}
+
+// MaxCompositeDepth is how deep GitHub lets composite actions nest, so
+// following further would find nothing that can run.
+const MaxCompositeDepth = 9
+
+// CompositeConfig asks for the actions and reusable workflows a repository
+// uses from other repositories to be audited too, and the ones those use.
+type CompositeConfig struct {
+	// Enabled is on when unset, like an engine's.
+	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	// Depth is how many levels to follow, MaxCompositeDepth when unset.
+	Depth *int `yaml:"depth,omitempty" json:"depth,omitempty"`
+}
+
+// Levels is how many levels to follow, 0 for none.
+func (c *CompositeConfig) Levels() int {
+	switch {
+	case c == nil || (c.Enabled != nil && !*c.Enabled):
+		return 0
+	case c.Depth == nil:
+		return MaxCompositeDepth
+	}
+	return *c.Depth
+}
+
+func validateComposite(engines map[string]EngineConfig) error {
+	for name, e := range engines {
+		switch {
+		case e.Composite == nil:
+		case name != "zizmor":
+			return fmt.Errorf("engines.%s.composite: only zizmor reads actions; write it under engines.zizmor", name)
+		case e.Composite.Depth != nil && (*e.Composite.Depth < 1 || *e.Composite.Depth > MaxCompositeDepth):
+			return fmt.Errorf("engines.zizmor.composite.depth is %d; use 1 to %d, the deepest GitHub runs", *e.Composite.Depth, MaxCompositeDepth)
+		}
+	}
+	return nil
 }
 
 // IsEnabled reports the toggle, defaulting to on when unset.
@@ -737,6 +776,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Images.validate(); err != nil {
+		return err
+	}
+	if err := validateComposite(c.Engines); err != nil {
 		return err
 	}
 	return c.SupplyChain.validate()

@@ -670,3 +670,30 @@ func Finding(t *testing.T, rule, path string) finding.Finding {
 		Location: finding.Location{File: "http://api.test" + path},
 	}
 }
+
+// Nobody can pin a line in somebody else's action, so only this repository's
+// own references block.
+func TestRecommendedPackBlocksOnlyOwnUnpinnedActions(t *testing.T) {
+	e, err := NewEngine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.LoadPaths([]string{"../../policies/dragon-recommended.yaml"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		pkg  *finding.Package
+		want Decision
+	}{
+		"own third-party":    {&finding.Package{Name: "o/r", Direct: true}, DecisionDeny},
+		"own GitHub":         {&finding.Package{Name: "actions/cache", Direct: true}, DecisionWarn},
+		"nested third-party": {&finding.Package{Name: "o/r"}, DecisionWarn},
+		"nested GitHub":      {&finding.Package{Name: "actions/cache"}, DecisionWarn},
+		"unnamed":            {nil, DecisionDeny},
+	} {
+		fs := []finding.Finding{{RuleID: "zizmor/unpinned-uses", Category: finding.CategoryCI, Package: c.pkg}}
+		if got := e.EvaluateAll(fs, config.Asset{}, map[string]any{})[0].Decision; got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}

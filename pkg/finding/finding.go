@@ -378,7 +378,13 @@ func (f *Finding) ComputeFingerprint() string {
 	default:
 		// SAST and anything unrecognized: keep the scanner, because the rule
 		// only means something in the context of the engine that defined it.
-		parts = append(parts, f.Scanner, f.RuleID, f.Location.File, siteOf(f))
+		file := f.Location.File
+		if f.Action() != "" {
+			// Which of this repository's files uses the action can change
+			// without the action doing so.
+			file = ""
+		}
+		parts = append(parts, f.Scanner, f.RuleID, file, siteOf(f))
 	}
 
 	for _, p := range parts {
@@ -622,6 +628,17 @@ const MetaImages = "images"
 func (f *Finding) Images() []string {
 	imgs, _ := f.Metadata[MetaImages].([]string)
 	return imgs
+}
+
+// MetaAction is the metadata key naming the action or reusable workflow of
+// another repository that a finding is in, as owner/repo/path@ref. Absent for
+// a finding in the repository itself.
+const MetaAction = "action"
+
+// Action returns the other repository's action this finding is in, if any.
+func (f *Finding) Action() string {
+	a, _ := f.Metadata[MetaAction].(string)
+	return a
 }
 
 func containsStr(hay []string, needle string) bool {
