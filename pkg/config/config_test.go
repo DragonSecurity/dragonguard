@@ -605,3 +605,20 @@ func TestCompositeDepth(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthcheckBelongsToTrivy(t *testing.T) {
+	for engine, ok := range map[string]bool{"trivy": true, "zizmor": false} {
+		path := filepath.Join(t.TempDir(), ".dragon.yaml")
+		body := "version: dragonguard/v1\nproject: x\nengines:\n  " + engine + ":\n    healthcheck: true\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path, "")
+		if (err == nil) != ok {
+			t.Errorf("under %s: err = %v", engine, err)
+		}
+		if ok && !c.Engines[engine].Healthcheck {
+			t.Error("the setting did not arrive")
+		}
+	}
+}

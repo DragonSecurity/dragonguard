@@ -56,6 +56,7 @@ engines:
     enabled: true
     args: ["--severity", "MEDIUM,HIGH,CRITICAL"]
     timeout: 300                      # seconds; 0 or unset means the engine default
+    healthcheck: false                # true reports Dockerfiles with no HEALTHCHECK
 
   opengrep:
     enabled: true
@@ -137,9 +138,9 @@ accept:
       openpgp is unmaintained upstream with no replacement, and we neither
       sign nor verify PGP. Nothing to upgrade to.
     approved_by: the security team
-  - package: github.com/spf13/viper
-    finding: supply-chain/weak-upstream
-    reason: Reviewed 2026-09; Scorecard measures process, not this library's risk.
+  - package: left-pad
+    finding: supply-chain/deprecated
+    reason: Reviewed 2026-09; replaced in the next major version.
     approved_by: the security team
     expires: 2027-03-01
 
@@ -273,6 +274,22 @@ engines:
 
 An engine that is absent from `engines` entirely still runs. The map tunes
 engines; it is not an allowlist.
+
+## Dockerfile checks
+
+Trivy reads Dockerfiles, and DragonGuard changes what two of its checks say:
+
+- **No `HEALTHCHECK` (`DS-0026`) is off.** It is about availability rather than
+  security, and Kubernetes ignores the instruction. `healthcheck: true` under
+  `engines.trivy` turns it on.
+- **An untagged base image (`DS-0001`) is `low`, or `info` when it is only used
+  in a build stage.** A moving tag can bring a change you did not make, and it
+  also brings patches, so either choice can be right. There is one finding per Dockerfile, and its
+  message names every untagged image. That includes a stage named after its
+  image, such as `FROM alpine AS alpine`, which Trivy skips.
+
+`.trivyignore`, `--severity` and `# trivy:ignore:DS-0001` above a `FROM` line
+still apply.
 
 ## What an engine can see of your environment
 
@@ -414,8 +431,8 @@ does not match.
 Some findings cannot be closed. `GO-2026-5932` says
 `golang.org/x/crypto/openpgp` is unmaintained: there is no fixed version, no
 replacement, and no amount of upgrading makes it go away. Others could be
-closed and should not be — an upstream project with a weak OpenSSF Scorecard is
-usually a small library that does one thing correctly, not a risk.
+closed, but not yet — a deprecated dependency that the next major version
+replaces.
 
 Before `accept:`, the only controls for either were to turn the engine off or
 to add the path to `ignore:`, and both of those say something untrue. Turning
@@ -429,11 +446,11 @@ accept:
       nor verify PGP. Nothing to upgrade to.
     approved_by: the security team
 
-  - package: github.com/spf13/viper
-    finding: supply-chain/weak-upstream
+  - package: left-pad
+    finding: supply-chain/deprecated
     reason: >-
-      Reviewed 2026-09. Scorecard measures process, and this is a stable config
-      library we read before adopting.
+      Reviewed 2026-09. The publisher deprecated it, and the next major version
+      of our app no longer uses it.
     approved_by: the security team
     expires: 2027-03-01
 ```
@@ -450,7 +467,7 @@ findings it was written for.
 
 | Field | Matches |
 | --- | --- |
-| `finding` | an advisory id (`GO-2026-5932`, `GHSA-…`), a CVE, or an engine rule id (`supply-chain/weak-upstream`) |
+| `finding` | an advisory id (`GO-2026-5932`, `GHSA-…`), a CVE, or an engine rule id (`supply-chain/deprecated`) |
 | `package` | a dependency, as `name` or as the `name@version` the report prints |
 | `fingerprint` | **one specific finding**, in full or abbreviated to at least 8 characters |
 
@@ -513,31 +530,22 @@ the finding about it changes.
 
 Adding `finding:` narrows the entry to one specific rule, and both must then
 match. That is right when you have accepted one advisory in a dependency and
-still want to hear about the next one — but it is easy to get wrong, because
-**which supply-chain rule fires depends on the score, not on the dependency**:
+still want to hear about the next one. It is easy to get wrong, because the
+report shows a finding's title and not always its rule id.
 
-| Score | Rule |
-| --- | --- |
-| below `min_scorecard` (default 4.0) | `supply-chain/weak-upstream` |
-| between it and `quiet_below` (default 5.0), with no recent commits | `supply-chain/quiet` |
-
-So a project accepting `supply-chain/weak-upstream` for four dependencies
-scoring 2.9 to 3.7 sees all four accepted, and the fifth at 4.5 silently not —
-because 4.5 is *above* the threshold and its finding is `supply-chain/quiet`.
-The report shows a finding's title and never its rule id, so there is nothing
-on screen to work that out from.
-
-Two things follow. Prefer `package:` on its own unless you specifically mean
-one rule. And when an entry is in force and matches nothing, the scan says so
-by name:
+So prefer `package:` on its own unless you specifically mean one rule. When an
+entry is in force and matches nothing, the scan says so by name:
 
 ```
-  !!  accepted       1 acceptance(s) matched nothing: supply-chain/weak-upstream in github.com/spf13/viper
+  !!  accepted       1 acceptance(s) matched nothing: supply-chain/deprecated in left-pad
 ```
 
 Named rather than counted, because the two causes want opposite responses: the
 finding is genuinely gone and the entry can go with it, or the selector is
 wrong and a decision somebody recorded is quietly not in effect.
+
+Entries for `supply-chain/weak-upstream` and `supply-chain/quiet` can go: a low
+Scorecard [is no longer a finding](#tuning-the-supply-chain-engine).
 
 ### `reason` and `approved_by` are both required
 
@@ -962,31 +970,35 @@ repository's snapshot is neither used nor replaced.
 
 ## Tuning the supply-chain engine
 
-The `supply_chain` dimension reports *upstream posture*: OpenSSF Scorecard and
-publication activity for the dependencies your manifest names directly. Its two
-thresholds are a judgement about a whole ecosystem, and a project knows its own
-tree better than a constant does.
+The `supply_chain` dimension covers the dependencies your manifest names
+directly. One its publisher has marked **deprecated** is a `high` finding,
+because it will not be fixed.
+
+A low [OpenSSF Scorecard](https://scorecard.dev) is not a finding. It rates how
+a project is run, such as whether it has a fuzzer or branch protection, and
+small finished libraries score low without being risky. The scan lists those
+dependencies under the evidence, and nothing scores or gates them:
+
+```
+  OK  supplychain    0 findings in 640ms
+  ..                 4 direct dependencies score low on OpenSSF Scorecard, which rates how a project is run: github.com/libp2p/go-reuseport 3.1, go4.org/netipx 3.6, github.com/ncruces/go-dns 3.6, 1 more
+```
+
+`--format json` has all of them, with the weakest checks, under `upstream` in
+the `supplychain` entry of `engines`. Two thresholds decide which are listed:
 
 ```yaml
 supply_chain:
-  min_scorecard: 4.0   # below this, a direct dependency is worth a decision
-  quiet_below: 5.0     # below this, prolonged upstream silence is worth saying
+  min_scorecard: 4.0   # list a dependency scoring below this
+  quiet_below: 5.0     # and one below this with no recent commits or releases
 ```
 
-Those are the defaults. `4.0` rather than something higher because most of the
-ecosystem sits between four and seven, and a threshold that flags half the
-dependency tree is a threshold nobody reads. Lower it if your tree is mostly
-small finished libraries; raise it if you only take well-run upstreams.
+Those are the defaults, and an unset or empty `supply_chain:` block means them.
+Most of the ecosystem sits between four and seven, so raising them makes a long
+list.
 
-An unset or empty `supply_chain:` block means the defaults, not silence.
-Reading an omitted field as "flag nothing" would turn adding an empty block
-into a coverage gap.
-
-Nothing here gates. These findings are recorded at `info`, so the thresholds
-change what is worth reading, not what blocks a release — the one exception
-being `supply-chain/deprecated`, which is `high` and is not a threshold at all:
-a publisher marking a version deprecated is a statement that it will not be
-fixed.
+A policy of your own can still use `analysis.scorecard_score`, on a dependency
+that has another finding such as a vulnerability.
 
 For a decision about one specific dependency rather than about the whole
 ecosystem, use `accept:` above.

@@ -199,6 +199,7 @@ func (s *Scanner) ScanWithGraph(ctx context.Context, t scanner.Target) ([]findin
 	if t.VulnerabilitiesOnly {
 		subScanners = []string{"vuln"}
 	}
+	healthcheck := t.Config != nil && t.Config.Engines["trivy"].Healthcheck
 
 	args := []string{}
 	if t.Image != "" {
@@ -216,6 +217,9 @@ func (s *Scanner) ScanWithGraph(ctx context.Context, t scanner.Target) ([]findin
 		// Findings we cannot act on are noise; the gate should reason about
 		// what is actually present.
 		"--ignore-unfixed=false",
+		// Checks that passed as well, which is what says the one for untagged
+		// images ran on a file. See untaggedBases.
+		"--include-non-failures",
 	)
 
 	if t.Config != nil {
@@ -327,33 +331,19 @@ func (s *Scanner) ScanWithGraph(ctx context.Context, t scanner.Target) ([]findin
 			findings = append(findings, f)
 		}
 
+		var untagged []misconfig
 		for _, m := range res.Misconfigurations {
-			if strings.EqualFold(m.Status, "PASS") {
+			if t.Image == "" && isCheck(m, untaggedCheck) {
+				untagged = append(untagged, m)
 				continue
 			}
-			findings = append(findings, finding.Finding{
-				Scanner:          s.Name(),
-				ScannerVersion:   version,
-				ScannerFindingID: m.AVDID,
-				Category:         finding.CategoryIaC,
-				RuleID:           firstNonEmpty(m.AVDID, m.ID),
-				Title:            m.Title,
-				Message:          firstNonEmpty(m.Message, m.Description),
-				Severity:         finding.NormalizeSeverity(m.Severity),
-				Location: finding.Location{
-					File:      rel,
-					StartLine: m.CauseMetadata.StartLine,
-					EndLine:   m.CauseMetadata.EndLine,
-				},
-				Analysis:   finding.Analysis{FixAvailable: m.Resolution != ""},
-				References: appendURL(m.References, m.PrimaryURL),
-				Metadata: map[string]any{
-					"resolution": m.Resolution,
-					"provider":   m.CauseMetadata.Provider,
-					"service":    m.CauseMetadata.Service,
-					"resource":   m.CauseMetadata.Resource,
-				},
-			})
+			if strings.EqualFold(m.Status, "PASS") || (!healthcheck && isCheck(m, healthcheckCheck)) {
+				continue
+			}
+			findings = append(findings, misconfigFinding(m, rel, version))
+		}
+		if f := untaggedBases(untagged, t.Dir, rel, version); f != nil {
+			findings = append(findings, *f)
 		}
 
 		for _, sec := range res.Secrets {

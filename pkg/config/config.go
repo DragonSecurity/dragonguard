@@ -50,6 +50,10 @@ type EngineConfig struct {
 	Timeout int `yaml:"timeout,omitempty" json:"timeout,omitempty"`
 	// Composite is for zizmor only. See CompositeConfig.
 	Composite *CompositeConfig `yaml:"composite,omitempty" json:"composite,omitempty"`
+	// Healthcheck is for trivy only: report Dockerfiles with no HEALTHCHECK.
+	// Off by default, because it is about availability and not security, and
+	// orchestrators such as Kubernetes ignore the instruction.
+	Healthcheck bool `yaml:"healthcheck,omitempty" json:"healthcheck,omitempty"`
 }
 
 // MaxCompositeDepth is how deep GitHub lets composite actions nest, so
@@ -76,8 +80,11 @@ func (c *CompositeConfig) Levels() int {
 	return *c.Depth
 }
 
-func validateComposite(engines map[string]EngineConfig) error {
+func validateEngines(engines map[string]EngineConfig) error {
 	for name, e := range engines {
+		if e.Healthcheck && name != "trivy" {
+			return fmt.Errorf("engines.%s.healthcheck: only trivy reads Dockerfiles; write it under engines.trivy", name)
+		}
 		switch {
 		case e.Composite == nil:
 		case name != "zizmor":
@@ -469,7 +476,7 @@ type LicenseDecision struct {
 // Acceptance is a standing decision to carry a finding rather than fix it.
 type Acceptance struct {
 	// Finding selects by advisory identifier, CVE, or engine rule id --
-	// GO-2026-5932, CVE-2021-44228, supply-chain/weak-upstream.
+	// GO-2026-5932, CVE-2021-44228, supply-chain/deprecated.
 	Finding string `yaml:"finding,omitempty" json:"finding,omitempty"`
 	// Package selects by dependency name, for a decision about a dependency
 	// rather than about a particular advisory in it.
@@ -668,10 +675,10 @@ func (p DASTPolicy) validate() error {
 // worth reading, not what blocks a release.
 type SupplyChainPolicy struct {
 	// MinScorecard is the OpenSSF Scorecard below which a direct dependency is
-	// worth a decision. Zero means the default, 4.0.
+	// listed under the evidence. Zero means the default, 4.0.
 	MinScorecard float64 `yaml:"min_scorecard,omitempty" json:"min_scorecard,omitempty"`
-	// QuietBelow is the score below which prolonged upstream inactivity is
-	// worth reporting. Zero means the default, 5.0. Above it, no recent
+	// QuietBelow is the score below which one with no recent activity is
+	// listed too. Zero means the default, 5.0. Above it, no recent
 	// commits usually means finished rather than abandoned.
 	QuietBelow float64 `yaml:"quiet_below,omitempty" json:"quiet_below,omitempty"`
 }
@@ -778,7 +785,7 @@ func (c *Config) Validate() error {
 	if err := c.Images.validate(); err != nil {
 		return err
 	}
-	if err := validateComposite(c.Engines); err != nil {
+	if err := validateEngines(c.Engines); err != nil {
 		return err
 	}
 	return c.SupplyChain.validate()

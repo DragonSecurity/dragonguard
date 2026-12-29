@@ -32,7 +32,7 @@ import (
 const Name = "supplychain"
 
 // lowScorecard is the default overall OpenSSF Scorecard below which a direct
-// dependency is worth a decision. Overridable per project via
+// dependency is worth listing. Overridable per project via
 // supply_chain.min_scorecard.
 //
 // Four rather than something higher because most of the ecosystem sits between
@@ -42,26 +42,23 @@ const Name = "supplychain"
 const lowScorecard = 4.0
 
 // quietAndWeak is the default overall score below which prolonged inactivity
-// is worth reporting. Above it, no recent commits usually means finished rather
+// is worth listing. Above it, no recent commits usually means finished rather
 // than abandoned. Overridable via supply_chain.quiet_below.
 const quietAndWeak = 5.0
 
-// Why only deprecation gates.
+// Why only deprecation is a finding.
 //
 // Scorecard measures how a project is run -- branch protection, code review,
 // fuzzing, a CII badge -- not how dangerous its code is to you. Small, stable,
 // finished libraries fail those checks by construction: clsx scores 3/10 on
 // Branch-Protection, CII-Best-Practices, Code-Review and Fuzzing, and none of
 // those is a thing wrong with a two-hundred-byte utility that does one thing
-// correctly. Gating on it would mean a dimension whose findings are mostly
-// "this tiny library does not run a fuzzer", which is the shape of report
-// people learn to skip -- and once skipped, the deprecation notice sitting
-// beside it gets skipped too.
+// correctly. These were findings at info once, and still ranked in the thirties
+// beside real problems, because the risk model takes every finding for a flaw.
 //
-// So process signals are recorded at info and deprecation is not. A publisher
-// marking a version deprecated is an unambiguous statement that it will not be
-// fixed, which is a decision the project has to make rather than a number to
-// compare against a threshold.
+// So a low score is returned as scanner.Upstream, which nothing scores or
+// gates. A publisher marking a version deprecated is an unambiguous statement
+// that it will not be fixed, and stays a finding.
 
 // Scanner assesses the upstream posture of a project's direct dependencies.
 type Scanner struct {
@@ -127,9 +124,16 @@ func thresholds(cfg *config.Config) (weakBelow, quietBelow float64) {
 }
 
 func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding, error) {
+	fs, _, err := s.ScanWithUpstream(ctx, t)
+	return fs, err
+}
+
+// ScanWithUpstream returns the deprecated dependencies as findings, and the
+// ones whose project scores low, lowest first.
+func (s *Scanner) ScanWithUpstream(ctx context.Context, t scanner.Target) ([]finding.Finding, []scanner.Upstream, error) {
 	direct := directOf(t.Components)
 	if len(direct) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	conc := s.Concurrency
@@ -141,6 +145,7 @@ func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding
 	var (
 		mu  sync.Mutex
 		out []finding.Finding
+		low []scanner.Upstream
 		wg  sync.WaitGroup
 	)
 
@@ -159,127 +164,80 @@ func (s *Scanner) Scan(ctx context.Context, t scanner.Target) ([]finding.Finding
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			fs := s.assess(ctx, sys, n, weakBelow, quietBelow)
-			if len(fs) == 0 {
-				return
-			}
+			deprecated, upstream := s.assess(ctx, sys, n, weakBelow, quietBelow)
 			mu.Lock()
-			out = append(out, fs...)
-			mu.Unlock()
+			defer mu.Unlock()
+			if deprecated != nil {
+				out = append(out, *deprecated)
+			}
+			if upstream != nil {
+				low = append(low, *upstream)
+			}
 		}()
 	}
 	wg.Wait()
 
 	// Stable order: engines run concurrently and a report that reshuffles
 	// between identical scans looks like it changed.
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.RuleID != b.RuleID {
-			return a.RuleID < b.RuleID
+	sort.Slice(out, func(i, j int) bool { return out[i].Location.File < out[j].Location.File })
+	sort.Slice(low, func(i, j int) bool {
+		a, b := low[i], low[j]
+		if a.Score != b.Score {
+			return a.Score < b.Score
 		}
-		return a.Package.Name < b.Package.Name
+		return a.Package+"@"+a.Version < b.Package+"@"+b.Version
 	})
-	return out, nil
+	return out, low, nil
 }
 
-// assess produces the findings for one direct dependency.
+// assess looks up one direct dependency.
 func (s *Scanner) assess(ctx context.Context, sys depsdev.System, n scanner.PackageNode,
 	weakBelow, quietBelow float64,
-) []finding.Finding {
-	var out []finding.Finding
-	pkg := &finding.Package{
-		Ecosystem: n.Ecosystem, Name: n.Name, Version: n.Version,
-		PURL: n.PURL, Direct: true, DevOnly: n.DevOnly,
-	}
-
+) (*finding.Finding, *scanner.Upstream) {
+	var found *finding.Finding
 	if deprecated, err := s.Client.Deprecated(ctx, sys, n.Name, n.Version); err == nil && deprecated {
-		out = append(out, finding.Finding{
+		found = &finding.Finding{
 			Scanner:  Name,
 			Category: finding.CategorySupplyChain,
 			RuleID:   "supply-chain/deprecated",
 			Title:    fmt.Sprintf("%s is deprecated upstream", n.Name),
 			Message: "The publisher has marked this version deprecated. It will not " +
 				"receive fixes, so the next vulnerability found in it stays open.",
-			// The strongest signal here, and unambiguous: the upstream is
-			// saying stop, in its own registry, rather than it being inferred
-			// from commit activity.
-			Severity:   finding.SeverityHigh,
-			Package:    pkg,
+			// Unambiguous: the upstream is saying stop, in its own registry,
+			// rather than it being inferred from commit activity.
+			Severity: finding.SeverityHigh,
+			Package: &finding.Package{
+				Ecosystem: n.Ecosystem, Name: n.Name, Version: n.Version,
+				PURL: n.PURL, Direct: true, DevOnly: n.DevOnly,
+			},
 			Location:   finding.Location{File: n.Name + "@" + n.Version},
 			References: []string{"https://deps.dev/" + string(sys) + "/" + n.Name},
-		})
+		}
 	}
 
 	card, err := s.Client.ScorecardFor(ctx, sys, n.Name, n.Version)
-	if err != nil || card == nil {
+	if err != nil || card == nil || card.OverallScore <= 0 {
 		// A project deps.dev cannot resolve -- private, vendored, renamed --
-		// has no upstream to assess. Reporting that as a finding would make
-		// every internal dependency look risky.
-		return out
+		// has no upstream to assess.
+		return found, nil
 	}
 
-	// One finding per dependency, not one per rule that happens to match.
-	//
-	// These two conditions overlap by construction -- quiet requires an
-	// overall below five, weak requires below four -- so anything under four
-	// tripped both and the report carried "otp has been quiet and scores
-	// 2.9/10" directly above "otp scores 2.9/10 on OpenSSF Scorecard". Two
-	// rows, one fact, and a reader counting rows concludes there are twice as
-	// many problems as there are.
-	//
-	// Inactivity alone is not abandonment either. The Maintained check scores
-	// zero after ninety quiet days, which is normal for a library that is
-	// simply finished, so silence only counts when the rest of the score is
-	// weak too.
-	maintained, hasMaintained := checkScore(card, "Maintained")
-	quiet := hasMaintained && maintained == 0
-	weak := card.OverallScore > 0 && card.OverallScore < weakBelow
-
-	switch {
-	case weak:
-		title := fmt.Sprintf("%s scores %.1f/10 on OpenSSF Scorecard", n.Name, card.OverallScore)
-		msg := "Weakest checks: " + weakest(card) + ". Scorecard measures a " +
-			"project's process, not this dependency's risk to you."
-		if quiet {
-			// The silence is worth saying, but as part of the same finding
-			// rather than as a second one.
-			title = fmt.Sprintf("%s scores %.1f/10 upstream and has been quiet",
-				n.Name, card.OverallScore)
-			msg = "No recent commits or releases, alongside weak scores elsewhere. " +
-				"Weakest checks: " + weakest(card) + "."
-		}
-		out = append(out, finding.Finding{
-			Scanner:    Name,
-			Category:   finding.CategorySupplyChain,
-			RuleID:     "supply-chain/weak-upstream",
-			Title:      title,
-			Message:    msg,
-			Severity:   finding.SeverityInfo,
-			Package:    pkg,
-			Location:   finding.Location{File: n.Name + "@" + n.Version},
-			References: scorecardRefs(card),
-			Metadata:   map[string]any{"scorecard": card.OverallScore, "quiet": quiet},
-		})
-
-	case quiet && card.OverallScore > 0 && card.OverallScore < quietBelow:
-		out = append(out, finding.Finding{
-			Scanner:  Name,
-			Category: finding.CategorySupplyChain,
-			RuleID:   "supply-chain/quiet",
-			Title: fmt.Sprintf("%s has been quiet and scores %.1f/10 upstream",
-				n.Name, card.OverallScore),
-			Message: "No recent commits or releases. Worth a look before the next " +
-				"vulnerability lands in it, though a library that is simply " +
-				"finished looks the same from here.",
-			Severity:   finding.SeverityInfo,
-			Package:    pkg,
-			Location:   finding.Location{File: n.Name + "@" + n.Version},
-			References: scorecardRefs(card),
-			Metadata:   map[string]any{"scorecard": card.OverallScore, "quiet": true},
-		})
+	// The Maintained check scores zero after ninety quiet days, which is normal
+	// for a library that is simply finished, so silence only counts when the
+	// rest of the score is weak too.
+	maintained, ok := checkScore(card, "Maintained")
+	quiet := ok && maintained == 0
+	if card.OverallScore >= weakBelow && (!quiet || card.OverallScore >= quietBelow) {
+		return found, nil
 	}
-
-	return out
+	up := &scanner.Upstream{
+		Package: n.Name, Version: n.Version, Score: card.OverallScore,
+		Quiet: quiet, Weakest: weakest(card),
+	}
+	if card.Repo.Name != "" {
+		up.URL = "https://scorecard.dev/viewer/?uri=" + card.Repo.Name
+	}
+	return found, up
 }
 
 // directOf returns the dependencies the project's own manifest names.
@@ -312,9 +270,8 @@ func checkScore(card *depsdev.Scorecard, name string) (int, bool) {
 	return 0, false
 }
 
-// weakest names the checks dragging a score down, so the finding says what is
-// actually wrong rather than only that a number is low.
-func weakest(card *depsdev.Scorecard) string {
+// weakest names the checks dragging a score down, at most four.
+func weakest(card *depsdev.Scorecard) []string {
 	var names []string
 	for _, c := range card.Checks {
 		if c.Score >= 0 && c.Score <= 2 {
@@ -322,18 +279,5 @@ func weakest(card *depsdev.Scorecard) string {
 		}
 	}
 	sort.Strings(names)
-	if len(names) == 0 {
-		return "no single check dominates the score"
-	}
-	if len(names) > 4 {
-		names = names[:4]
-	}
-	return strings.Join(names, ", ")
-}
-
-func scorecardRefs(card *depsdev.Scorecard) []string {
-	if card.Repo.Name == "" {
-		return nil
-	}
-	return []string{"https://scorecard.dev/viewer/?uri=" + card.Repo.Name}
+	return names[:min(len(names), 4)]
 }

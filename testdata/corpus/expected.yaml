@@ -34,6 +34,8 @@ detections:
   - {scanner: trivy, rule: DS-0002, file: iac/Dockerfile}
   - {scanner: trivy, rule: DS-0025, file: iac/Dockerfile}
   - {scanner: trivy, rule: DS-0026, file: iac/Dockerfile}
+  # DS-0001 untagged base image, which Trivy alone misses in this file.
+  - {scanner: trivy, rule: DS-0001, file: iac/untagged.Dockerfile}
 
   # --- Secrets. Two engines, and they do not agree: gitleaks does not flag a
   # bare access key ID, correctly -- an ID identifies, it does not authenticate.

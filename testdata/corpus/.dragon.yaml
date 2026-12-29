@@ -13,6 +13,8 @@ asset:
 engines:
   trivy:
     enabled: true
+    # Off by default; on here so that the check itself stays covered.
+    healthcheck: true
   opengrep:
     enabled: true
     rules:

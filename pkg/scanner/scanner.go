@@ -99,6 +99,32 @@ type Result struct {
 	// filter here reports itself: a suppression nobody can see is
 	// indistinguishable from a scanner that stopped looking.
 	Suppressed int `json:"suppressed,omitempty"`
+	// Upstream lists dependencies whose own project scores low. Context for
+	// whoever chose them, not findings: see Upstream.
+	Upstream []Upstream `json:"upstream,omitempty"`
+}
+
+// Upstream is how the project behind a dependency is run, as OpenSSF Scorecard
+// measures it.
+//
+// Not a finding, because it does not describe a flaw. Small, finished libraries
+// score low for having no fuzzer or branch protection, and ranking that beside
+// vulnerabilities reads as suspicion of somebody's work.
+type Upstream struct {
+	Package string  `json:"package"`
+	Version string  `json:"version"`
+	Score   float64 `json:"score"`
+	// Quiet means no recent commits or releases.
+	Quiet bool `json:"quiet,omitempty"`
+	// Weakest names the checks that pull the score down.
+	Weakest []string `json:"weakest,omitempty"`
+	URL     string   `json:"url,omitempty"`
+}
+
+// UpstreamScanner is implemented by engines that also assess the projects
+// behind the dependencies.
+type UpstreamScanner interface {
+	ScanWithUpstream(ctx context.Context, t Target) ([]finding.Finding, []Upstream, error)
 }
 
 // SuppressionCounter is implemented by engines that honour in-source
@@ -375,6 +401,8 @@ func (r *Registry) Run(ctx context.Context, t Target, opts RunOptions) []Result 
 			// the same pass, rather than re-reading the lockfiles for it.
 			if gs, ok := s.(GraphScanner); ok {
 				fs, res.Graph, err = gs.ScanWithGraph(runCtx, t)
+			} else if us, ok := s.(UpstreamScanner); ok {
+				fs, res.Upstream, err = us.ScanWithUpstream(runCtx, t)
 			} else {
 				fs, err = s.Scan(runCtx, t)
 			}

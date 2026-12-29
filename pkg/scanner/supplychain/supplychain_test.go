@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,7 +84,7 @@ func TestUnavailableSaysWhy(t *testing.T) {
 }
 
 // A publisher marking a version deprecated is an unambiguous statement that it
-// will not be fixed. It is the one signal here that gates.
+// will not be fixed. It is the one signal here that is a finding.
 func TestDeprecationIsReportedAndGates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/versions/") {
@@ -169,7 +170,7 @@ func TestWeakestNamesTheFailingChecks(t *testing.T) {
 			{Name: "Vulnerabilities", Score: 10},
 		},
 	}
-	got := weakest(card)
+	got := strings.Join(weakest(card), ", ")
 	if !strings.Contains(got, "Fuzzing") || !strings.Contains(got, "Branch-Protection") {
 		t.Errorf("weakest = %q, want the failing checks", got)
 	}
@@ -178,59 +179,47 @@ func TestWeakestNamesTheFailingChecks(t *testing.T) {
 	}
 }
 
-// The two process conditions overlap by construction -- quiet needs an overall
-// below five, weak needs below four -- so anything under four produced both,
-// and the report carried "otp has been quiet and scores 2.9/10" directly above
-// "otp scores 2.9/10 on OpenSSF Scorecard". Two rows, one fact, and a reader
-// counting rows concludes there are twice as many problems as there are.
-func TestOneFindingPerDependencyNotOnePerRule(t *testing.T) {
-	srv := scorecardServer(t, `{"overallScore": 2.9, "checks": [
-		{"name": "Maintained", "score": 0},
-		{"name": "Fuzzing", "score": 0}
-	]}`)
-	defer srv.Close()
+// How a project is run is not a flaw in its code, so a low score is listed and
+// never ranked, scored or gated.
+func TestALowScoreIsListedAndIsNotAFinding(t *testing.T) {
+	cases := []struct {
+		name, card    string
+		listed, quiet bool
+	}{
+		{"weak and quiet", `{"overallScore": 2.9, "checks": [{"name": "Maintained", "score": 0}, {"name": "Fuzzing", "score": 0}]}`, true, true},
+		{"weak but active", `{"overallScore": 3.4, "checks": [{"name": "Maintained", "score": 10}, {"name": "Fuzzing", "score": 0}]}`, true, false},
+		{"middling and quiet", `{"overallScore": 4.5, "checks": [{"name": "Maintained", "score": 0}, {"name": "Fuzzing", "score": 0}]}`, true, true},
+		{"middling and active", `{"overallScore": 4.5, "checks": [{"name": "Maintained", "score": 10}]}`, false, false},
+		{"good and quiet", `{"overallScore": 7.0, "checks": [{"name": "Maintained", "score": 0}]}`, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := scorecardServer(t, tc.card)
+			defer srv.Close()
 
-	s := &Scanner{Client: &depsdev.Client{BaseURL: srv.URL, HTTP: srv.Client()}, Concurrency: 1}
-	got, err := s.Scan(context.Background(), scanner.Target{
-		Components: []scanner.PackageNode{{Ecosystem: "go", Name: "github.com/pquerna/otp", Version: "v1.5.0", Direct: true}},
-	})
-	if err != nil {
-		t.Fatalf("Scan: %v", err)
-	}
-	if len(got) != 1 {
-		for _, f := range got {
-			t.Logf("  %s: %s", f.RuleID, f.Title)
-		}
-		t.Fatalf("got %d findings for one dependency, want 1", len(got))
-	}
-	// Quiet and weak at once: the silence belongs in the same finding rather
-	// than in a second one.
-	if !strings.Contains(got[0].Title, "quiet") {
-		t.Errorf("the finding does not mention the inactivity: %q", got[0].Title)
-	}
-	if !strings.Contains(got[0].Message, "Fuzzing") {
-		t.Errorf("the finding does not name the failing checks: %q", got[0].Message)
-	}
-}
-
-// Weak but actively developed is still worth recording, and must not claim the
-// project has gone quiet when it has not.
-func TestAWeakButActiveProjectIsNotCalledQuiet(t *testing.T) {
-	srv := scorecardServer(t, `{"overallScore": 3.4, "checks": [
-		{"name": "Maintained", "score": 10},
-		{"name": "Branch-Protection", "score": 0}
-	]}`)
-	defer srv.Close()
-
-	s := &Scanner{Client: &depsdev.Client{BaseURL: srv.URL, HTTP: srv.Client()}, Concurrency: 1}
-	got, _ := s.Scan(context.Background(), scanner.Target{
-		Components: []scanner.PackageNode{{Ecosystem: "go", Name: "github.com/go-chi/cors", Version: "v1.2.2", Direct: true}},
-	})
-	if len(got) != 1 {
-		t.Fatalf("got %d findings, want 1", len(got))
-	}
-	if strings.Contains(got[0].Title, "quiet") || strings.Contains(got[0].Message, "No recent commits") {
-		t.Errorf("an actively developed project was described as quiet: %q", got[0].Title)
+			s := &Scanner{Client: &depsdev.Client{BaseURL: srv.URL, HTTP: srv.Client()}, Concurrency: 1}
+			fs, low, err := s.ScanWithUpstream(context.Background(), scanner.Target{
+				Components: []scanner.PackageNode{{Ecosystem: "go", Name: "github.com/pquerna/otp", Version: "v1.5.0", Direct: true}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(fs) != 0 {
+				t.Errorf("reported as a finding: %+v", fs)
+			}
+			if !tc.listed {
+				if len(low) != 0 {
+					t.Errorf("listed: %+v", low)
+				}
+				return
+			}
+			if len(low) != 1 {
+				t.Fatalf("listed %d times, want once", len(low))
+			}
+			if low[0].Quiet != tc.quiet || low[0].Package != "github.com/pquerna/otp" || !slices.Contains(low[0].Weakest, "Fuzzing") {
+				t.Errorf("got %+v", low[0])
+			}
+		})
 	}
 }
 

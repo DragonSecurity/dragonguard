@@ -277,6 +277,9 @@ func Text(w io.Writer, r *Result, opts Options) error {
 			fmt.Fprintf(w, "  %s  %-14s %s\n", p.c(dim, ".."), "",
 				p.c(dim, "rules: "+strings.Join(e.Rules, ", ")))
 		}
+		if note := upstreamNote(e.Upstream); note != "" {
+			fmt.Fprintf(w, "  %s  %-14s %s\n", p.c(dim, ".."), "", p.c(dim, note))
+		}
 	}
 	intel := "EPSS " + sourceLabel(r.Enrichment.EPSSSource) + ", KEV " + sourceLabel(r.Enrichment.KEVSource)
 	fmt.Fprintf(w, "  %s  %-14s %s\n", p.c(dim, ".."), "intelligence", p.c(dim, intel))
@@ -366,6 +369,27 @@ func Text(w io.Writer, r *Result, opts Options) error {
 	}
 	fmt.Fprintln(w)
 	return nil
+}
+
+// upstreamNote names the lowest few. The JSON report has them all.
+func upstreamNote(low []scanner.Upstream) string {
+	if len(low) == 0 {
+		return ""
+	}
+	const show = 3
+	var names []string
+	for _, u := range low[:min(len(low), show)] {
+		names = append(names, fmt.Sprintf("%s %.1f", u.Package, u.Score))
+	}
+	if n := len(low) - show; n > 0 {
+		names = append(names, fmt.Sprintf("%d more", n))
+	}
+	who := "direct dependencies score"
+	if len(low) == 1 {
+		who = "direct dependency scores"
+	}
+	return fmt.Sprintf("%d %s low on OpenSSF Scorecard, which rates how a project is run: %s",
+		len(low), who, strings.Join(names, ", "))
 }
 
 func writeFinding(w io.Writer, p painter, f finding.Finding) {
