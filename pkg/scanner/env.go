@@ -163,7 +163,25 @@ func Command(ctx context.Context, engine string, t Target, bin string, args ...s
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = Environ(engine, os.Environ(), t.engineExtra(engine))
+	if t.NamedByRepository {
+		cmd.Env = withoutRegistryPassword(cmd.Env)
+	}
 	return cmd
+}
+
+// withoutRegistryPassword drops the credentials Trivy offers to whichever
+// registry an image is on. When a repository names the image, it names the
+// registry too, so a pull request could have them sent to a host of its own.
+// Credentials stored by `docker login` belong to one registry and stay.
+func withoutRegistryPassword(env []string) []string {
+	return slices.DeleteFunc(env, func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "TRIVY_USERNAME", "TRIVY_PASSWORD", "TRIVY_REGISTRY_TOKEN":
+			return true
+		}
+		return false
+	})
 }
 
 // engineExtra is what the caller handed this engine for this scan.

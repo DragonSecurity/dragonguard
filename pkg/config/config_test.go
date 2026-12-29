@@ -552,3 +552,22 @@ func TestAFingerprintSelectorMustBeLongEnoughToMeanSomething(t *testing.T) {
 		t.Errorf("Label() = %q; a fingerprint-only entry needs a readable name", got)
 	}
 }
+
+// A bare name is not "ours": it is somebody else's image on Docker Hub.
+func TestPublishedImagesNeedARegistry(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"ghcr.io/example/api:latest": true,
+		"localhost:5000/api":         true,
+		"localhost/api":              true,
+		"api":                        false,
+		"all":                        false,
+		"example/api:1":              false,
+		"-o/x.y":                     false,
+		"ghcr.io/example/api latest": false,
+		"":                           false,
+	} {
+		if err := (ImagesConfig{Published: []string{name}}).validate(); (err == nil) != ok {
+			t.Errorf("%q: got error %v, want accepted=%v", name, err, ok)
+		}
+	}
+}

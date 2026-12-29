@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/DragonSecurity/dragonguard/pkg/images"
 )
 
 // DefaultFilenames are searched, in order, when no --config is given.
@@ -110,6 +112,9 @@ type Config struct {
 
 	// DAST carries what the dynamic engines need to get past a login.
 	DAST DASTPolicy `yaml:"dast,omitempty" json:"dast,omitempty"`
+
+	// Images says which container images belong to this project.
+	Images ImagesConfig `yaml:"images,omitempty" json:"images,omitempty"`
 
 	// SupplyChain tunes the upstream-posture engine.
 	SupplyChain SupplyChainPolicy `yaml:"supply_chain,omitempty" json:"supply_chain,omitempty"`
@@ -632,6 +637,29 @@ type SupplyChainPolicy struct {
 	QuietBelow float64 `yaml:"quiet_below,omitempty" json:"quiet_below,omitempty"`
 }
 
+// ImagesConfig says which container images to scan besides the source.
+type ImagesConfig struct {
+	// Used scans the images named in Dockerfiles, workflows and actions as
+	// part of every scan.
+	Used bool `yaml:"used,omitempty" json:"used,omitempty"`
+	// Published lists the images this project releases. They were built from
+	// an earlier commit, so they are not part of a scan of this one: see
+	// `dragon scan --published`.
+	Published []string `yaml:"published,omitempty" json:"published,omitempty"`
+}
+
+// The registry is required because leaving it out does not mean "ours". A bare
+// "api" is docker.io/library/api, which is somebody else's image.
+func (c ImagesConfig) validate() error {
+	for i, name := range c.Published {
+		host, _, ok := strings.Cut(name, "/")
+		if !images.Valid(name) || !ok || (host != "localhost" && !strings.ContainsAny(host, ".:")) {
+			return fmt.Errorf("images.published[%d] is %q; write the full name with its registry, such as ghcr.io/example/api:latest", i, name)
+		}
+	}
+	return nil
+}
+
 func (p SupplyChainPolicy) validate() error {
 	for _, f := range []struct {
 		name string
@@ -706,6 +734,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.DAST.validate(); err != nil {
+		return err
+	}
+	if err := c.Images.validate(); err != nil {
 		return err
 	}
 	return c.SupplyChain.validate()

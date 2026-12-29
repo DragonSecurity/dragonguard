@@ -12,6 +12,7 @@ import (
 	"github.com/DragonSecurity/dragonguard/pkg/enrich"
 	"github.com/DragonSecurity/dragonguard/pkg/finding"
 	"github.com/DragonSecurity/dragonguard/pkg/ignore"
+	"github.com/DragonSecurity/dragonguard/pkg/images"
 	"github.com/DragonSecurity/dragonguard/pkg/policy"
 	"github.com/DragonSecurity/dragonguard/pkg/scanner"
 	"github.com/DragonSecurity/dragonguard/pkg/scorecard"
@@ -407,6 +408,9 @@ func writeFinding(w io.Writer, p painter, f finding.Finding) {
 	// the scanner's internal id beside it is noise.
 	if f.RuleID != "" && (f.Category == finding.CategorySAST || f.Category == finding.CategoryIaC || f.Category == finding.CategoryCI) {
 		meta = append(meta, f.RuleID)
+	}
+	for _, img := range f.Images() {
+		meta = append(meta, "in "+images.Short(img))
 	}
 	if f.Threat.KEV {
 		meta = append(meta, "KEV")

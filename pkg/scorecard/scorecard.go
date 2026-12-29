@@ -9,6 +9,7 @@ package scorecard
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -333,11 +334,15 @@ func (s *Scorecard) NewlyAssessed(prev *Scorecard) []string {
 	}
 	var added []string
 	comparable := false
+	// The container dimension was already assessed, from whatever OS packages
+	// the tree held. Reading the images for the first time is still looking
+	// somewhere new.
+	firstImages := s.readImages() && !prev.readImages()
 	for name, d := range s.Dimensions {
 		if !d.Assessed {
 			continue
 		}
-		if prev.Dimensions[name].Assessed {
+		if prev.Dimensions[name].Assessed && !(firstImages && name == "container") {
 			comparable = true
 			continue
 		}
@@ -349,6 +354,14 @@ func (s *Scorecard) NewlyAssessed(prev *Scorecard) []string {
 	}
 	sort.Strings(added)
 	return added
+}
+
+// EngineImages names the pass over the images a repository is built from.
+const EngineImages = "images"
+
+// readImages reports whether that pass ran, even if it did not finish.
+func (s *Scorecard) readImages() bool {
+	return slices.Contains(s.EnginesRun, EngineImages) || slices.Contains(s.EnginesFailed, EngineImages)
 }
 
 // ComparableTo returns the overall score over the dimensions prev could also

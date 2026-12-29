@@ -25,6 +25,7 @@ type scanFlags struct {
 	offline      bool
 	record       bool
 	image        string
+	published    bool
 	failOn       string
 	quiet        bool
 	showAll      bool
@@ -101,6 +102,7 @@ func addScanFlags(cmd *cobra.Command, f *scanFlags) {
 	fs.BoolVar(&f.offline, "offline", false, "disable all network access, including threat intelligence")
 	fs.BoolVar(&f.record, "record", false, "save this scan as the new baseline snapshot")
 	fs.StringVar(&f.image, "image", "", "scan a container image, and nothing in the directory")
+	fs.BoolVar(&f.published, "published", false, "scan the images listed under images.published, and nothing in the directory")
 	fs.StringVar(&f.failOn, "fail-on", "", "override the gate: block at or above this risk rating (critical, high, medium, low)")
 	fs.BoolVarP(&f.quiet, "quiet", "q", false, "suppress progress output")
 	fs.BoolVar(&f.showAll, "all", false, "include low and informational findings in the report")
@@ -136,17 +138,19 @@ func runScan(cmd *cobra.Command, dir string, f scanFlags, cats []finding.Categor
 	}
 
 	res, err := pipeline.Run(cmd.Context(), pipeline.Options{
-		Dir:           absDir,
-		Image:         f.image,
-		Config:        cfg,
-		GitHubToken:   cliGitHubToken(),
-		Baseline:      bl,
-		Only:          f.only,
-		Categories:    cats,
-		Offline:       f.offline,
-		Record:        f.record,
-		EngineTimeout: f.timeout,
-		Progress:      progress,
+		Dir:              absDir,
+		Image:            f.image,
+		Published:        f.published,
+		RepositoryImages: true,
+		Config:           cfg,
+		GitHubToken:      cliGitHubToken(),
+		Baseline:         bl,
+		Only:             f.only,
+		Categories:       cats,
+		Offline:          f.offline,
+		Record:           f.record,
+		EngineTimeout:    f.timeout,
+		Progress:         progress,
 	})
 	if err != nil {
 		return err

@@ -27,6 +27,14 @@ type Target struct {
 	// Only engines that implement ImageScanner run against it: the rest read
 	// Dir, and would report on whichever directory the scan was started from.
 	Image string
+	// NamedByRepository says Image was read from a file in the repository
+	// rather than chosen by the person scanning, so a password that would be
+	// offered to any registry is withheld. See Command.
+	NamedByRepository bool
+	// VulnerabilitiesOnly leaves out what an image scan finds besides
+	// vulnerable packages. The licences and test keys inside somebody else's
+	// base image are not this project's to fix.
+	VulnerabilitiesOnly bool
 	// Config carries project context so an adapter can honour ignore globs.
 	Config *config.Config
 	// Components is the resolved inventory, for engines that assess what was

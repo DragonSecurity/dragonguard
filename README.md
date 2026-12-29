@@ -438,6 +438,8 @@ dragon scan [path]              scan, score, gate
 dragon scan code|dependencies|container|iac|secrets
 dragon scan --format json|sarif|markdown
 dragon scan --record            record the baseline snapshot
+dragon scan --image <name>      scan one container image
+dragon scan --published         scan the images listed in images.published
 dragon scan --offline           no network, including threat intelligence
 
 dragon policy test              compile and validate policy packs
@@ -597,9 +599,6 @@ verdict reported as a check run and inline annotations. See
   direct dependency named, but the *version* of that direct dependency which
   first pulls in a fixed transitive is not computed — so the advice is
   "upgrade express", not "upgrade express to 4.18.2".
-- **Finding a repository's images.** `dragon scan --image` scans the one it is
-  given; the images a Dockerfile builds on, or a repository publishes, are not
-  discovered from it.
 - **Server-side scanning.** The platform evaluates submitted evidence rather
   than cloning repositories itself.
 
