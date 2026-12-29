@@ -17,7 +17,7 @@ place to see both what exists and where it goes; a real config is much shorter.
 
 The top-level keys are `version`, `project`, `asset`, `engines`, `policies`,
 `baseline`, `default_branch`, `licenses`, `accept`, `ships`, `dast`,
-`supply_chain`, `ignore`, `state_dir`, and the switches at the end. Anything not in that list belongs
+`images`, `supply_chain`, `ignore`, `state_dir`, and the switches at the end. Anything not in that list belongs
 inside one of them.
 
 ```yaml
@@ -160,6 +160,14 @@ dast:
 ships:
   - .
   - ./cmd/...
+
+# Container images. `used` scans the ones named in Dockerfiles and workflows
+# with every scan; `published` lists the ones this project releases, for
+# `dragon scan --published`. See "Scanning container images" below.
+images:
+  used: true
+  published:
+    - ghcr.io/example/api:${IMAGE_TAG:-latest}
 
 # Where the upstream-posture engine draws its lines. These are the defaults;
 # see "Tuning the supply-chain engine" below.
@@ -815,11 +823,73 @@ accept:
     approved_by: the platform team
 ```
 
-## Scanning a container image
+## Scanning container images
+
+There are three ways, for three questions:
+
+| Question | How |
+| --- | --- |
+| Is what we build on vulnerable? | `images.used: true`, then any `dragon scan` |
+| Is what we released vulnerable? | `images.published`, then `dragon scan --published` |
+| Is this one image vulnerable? | `dragon scan --image <name>` |
+
+### Images the repository uses
+
+```yaml
+images:
+  used: true
+```
+
+Every scan then reads the Dockerfiles, workflows and `action.yml` files, and
+scans each image they name for vulnerable packages. A finding points at the line
+that names the image. Off by default, because it downloads them.
+
+**Images that ship are told apart from images that build.** An image ships when
+a final stage is based on it, and a final stage is one no other stage uses, so a
+Dockerfile publishing three targets has three. Everything else -- a compiler
+stage, a CI container -- is marked build-only and scores half as much.
+
+- Compose files are not read.
+- `FROM $BASE` uses the default of an `ARG` above the first `FROM`. An image
+  with no fixed name is listed as not scanned.
+- `ignore:` and `.gitignore` apply to the files that name images.
+- An image that cannot be downloaded degrades the scan. It does not pass as clean.
+- At most 25 images are scanned, those that ship first.
+
+Turning it on does not trip the gate: see [a new engine is reported before it is
+gated](#a-new-engine-is-reported-before-it-is-gated).
+
+### Images the project publishes
+
+```yaml
+images:
+  published:
+    - ghcr.io/example/api:${IMAGE_TAG:-latest}
+    - ghcr.io/example/worker:${IMAGE_TAG:-latest}
+```
+
+`dragon scan --published` scans them all as one scan with one verdict, and fails
+if any cannot be read. An ordinary scan leaves them out: they were built from an
+earlier commit, so their problems are not the current change's. Run it after a
+release and on a schedule.
+
+Names need their registry. A bare `api` is somebody else's image on Docker Hub,
+so it is refused.
+
+### Private registries
+
+`docker login` works for all three. `TRIVY_USERNAME`, `TRIVY_PASSWORD` and
+`TRIVY_REGISTRY_TOKEN` are used only with `--image`: Trivy offers them to
+whichever registry the image is on, and a pull request can change the names in
+these files.
+
+### One image
 
 ```sh
 dragon scan --image ghcr.io/example/api:1.4.0
 ```
+
+The rest of this section applies to `--published` too.
 
 The image is scanned and the directory is not. Trivy pulls it from the registry,
 so no Docker daemon is needed, and engines that read source code are skipped.

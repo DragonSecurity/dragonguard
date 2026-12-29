@@ -148,3 +148,28 @@ func TestAdaptersLaunchOnlyThroughCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRegistryPasswordIsNotSentToARegistryTheRepositoryNamed(t *testing.T) {
+	t.Setenv("TRIVY_USERNAME", "u")
+	t.Setenv("TRIVY_PASSWORD", "p")
+	t.Setenv("TRIVY_REGISTRY_TOKEN", "t")
+	t.Setenv("TRIVY_CACHE_DIR", "/cache")
+	count := func(target Target) (n int, cache bool) {
+		for _, kv := range Command(t.Context(), "trivy", target, "trivy").Env {
+			name, _, _ := strings.Cut(kv, "=")
+			switch name {
+			case "TRIVY_USERNAME", "TRIVY_PASSWORD", "TRIVY_REGISTRY_TOKEN":
+				n++
+			case "TRIVY_CACHE_DIR":
+				cache = true
+			}
+		}
+		return n, cache
+	}
+	if n, cache := count(Target{Image: "evil.example/x", NamedByRepository: true}); n != 0 || !cache {
+		t.Errorf("%d credentials passed on, other settings kept: %v", n, cache)
+	}
+	if n, _ := count(Target{Image: "ghcr.io/x/y"}); n != 3 {
+		t.Errorf("an image the caller chose should get the caller's credentials, got %d of 3", n)
+	}
+}

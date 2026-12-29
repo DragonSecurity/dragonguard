@@ -53,6 +53,17 @@ type Options struct {
 	// configuration, policies and state directory, but nothing in it is
 	// evidence: see the places Image is consulted below.
 	Image string
+	// Published scans the images listed under images.published instead of Dir,
+	// as one scan with one verdict.
+	Published bool
+	// RepositoryImages lets a scan of Dir download the images its Dockerfiles
+	// and workflows name, when images.used asks for it.
+	//
+	// The caller's decision because the names are the repository's. A CLI run
+	// already trusts the checkout it was pointed at; a server scanning
+	// strangers' repositories would be fetching from any host they write down,
+	// including ones only the server can reach.
+	RepositoryImages bool
 
 	Config   *config.Config
 	Baseline *baseline.Baseline
@@ -150,7 +161,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	}
 
 	target := scanner.Target{Dir: opts.Dir, Image: opts.Image, Config: cfg, GitHubToken: opts.GitHubToken}
-	engineResults := reg.Run(ctx, target, scanner.RunOptions{
+	runOpts := scanner.RunOptions{
 		Only: only,
 		// Held back for the second pass: these assess the components the
 		// lockfile readers resolve, and there are none yet.
@@ -168,16 +179,26 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 				progress(fmt.Sprintf("%s: %d findings", r.Scanner, r.Count))
 			}
 		},
-	})
+	}
 
 	// An image nothing could read is a scan that did not happen. For a
 	// directory a failed engine degrades the result, because the others still
 	// looked; here there is usually only one, and a mistyped image name would
 	// otherwise score 100 and pass.
-	if opts.Image != "" {
-		if err := imageScanned(opts.Image, reg, engineResults); err != nil {
+	var engineResults []scanner.Result
+	var imageBase string
+	if opts.scansImages() {
+		targets, name, err := imageTargets(opts, cfg)
+		if err != nil {
 			return nil, err
 		}
+		imageBase = name
+		target.NamedByRepository = opts.Published
+		if engineResults, err = scanImages(ctx, reg, targets, target, runOpts); err != nil {
+			return nil, err
+		}
+	} else {
+		engineResults = reg.Run(ctx, target, runOpts)
 	}
 
 	// --- normalize ---
@@ -229,6 +250,23 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 		findings = append(findings, scanner.Collect(engineResults[len(engineResults)-1:], now)...)
 	}
 
+	// --- images the repository is built from ---
+	//
+	// Last, and appended: everything above reasons about the project's own
+	// dependencies, and what is inside a base image is not one.
+	if r := scanUsedImages(ctx, opts, cfg, reg, only); r != nil {
+		switch {
+		case r.Skipped:
+			progress("skipped images: " + r.Reason)
+		case r.Error != "":
+			progress("images failed: " + r.Error)
+		default:
+			progress(fmt.Sprintf("images: %d findings", r.Count))
+		}
+		engineResults = append(engineResults, *r)
+		findings = append(findings, scanner.Collect([]scanner.Result{*r}, now)...)
+	}
+
 	// Apply the configured ignore list to every engine's output, not just the
 	// engines that happen to have an exclude flag. Trivy, OpenGrep and OSV are
 	// each handed the list; Gitleaks has no flag to hand it to, so a path in
@@ -239,7 +277,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	// Not to an image's: the list names paths in the repository, and a path
 	// inside an image that happens to match is a different file.
 	var excludedReport ignore.Report
-	if opts.Image == "" {
+	if !opts.scansImages() {
 		findings, excludedReport = ignore.Filter(ignore.New(cfg.Ignore), opts.Dir, findings)
 		if note := excludedReport.Note(); note != "" {
 			progress(note)
@@ -256,7 +294,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	// Everything in an image has been shipped, whatever git thinks of a file
 	// with the same path here.
 	var ignoreReport vcs.FilterReport
-	if !cfg.ScanIgnoredFiles && opts.Image == "" {
+	if !cfg.ScanIgnoredFiles && !opts.scansImages() {
 		findings, ignoreReport = vcs.FilterIgnored(vcs.Open(ctx, opts.Dir), findings)
 		if note := ignoreReport.Note(); note != "" {
 			progress(note)
@@ -271,14 +309,14 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	// ago", which a branch that is already below main passes trivially.
 	base := defaultBranch(opts.Dir, cfg.DefaultBranch)
 	snapshot := branch
-	if opts.Image != "" {
+	if opts.scansImages() {
 		// An image has its own history. Compared against the repository's, it
 		// reads as a collapse in posture nobody caused, and recording it would
 		// replace the bar every pull request is held to. The checkout's branch
 		// and commit are left off too, since nothing says the image came from
 		// them.
 		branch, commit = "", ""
-		base = imageSnapshot(opts.Image)
+		base = imageBase
 		snapshot = base
 	}
 	store := state.New(cfg.StatePath())
@@ -301,8 +339,20 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	// Supply-chain posture must land before scoring: it is the evidence that
 	// makes Dragon Risk's supply-chain component scoreable at all, and a
 	// component scored after the fact would not be in the weighting.
+	//
+	// Neither it nor remediation is asked about the contents of the images the
+	// repository uses, which are always last.
+	own := findings
+	if !opts.scansImages() {
+		for i := range findings {
+			if len(findings[i].Images()) > 0 {
+				own = findings[:i]
+				break
+			}
+		}
+	}
 	progress("resolving upstream supply-chain posture")
-	enrichReport.SupplyChain = enricher.SupplyChain(ctx, findings)
+	enrichReport.SupplyChain = enricher.SupplyChain(ctx, own)
 
 	// --- remediate ---
 	// Before scoring, because remediation decides whether a fix is available,
@@ -311,7 +361,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	resolver := remediate.New()
 	resolver.Offline = cfg.Offline
 	resolver.Graph = graph
-	resolver.Apply(ctx, findings, remediate.NewInventory(findings, graph))
+	resolver.Apply(ctx, own, remediate.NewInventory(own, graph))
 
 	// --- score ---
 	riskEngine := risk.New(cfg.Asset)
@@ -363,7 +413,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 			}
 		}
 	}
-	acceptReport.Unmatched = unmatchedAcceptances(cfg, opts.Image, expiredAcceptances, evaluations)
+	acceptReport.Unmatched = unmatchedAcceptances(cfg, opts.scansImages(), expiredAcceptances, evaluations)
 	if note := acceptReport.ExpiredNote(); note != "" {
 		progress(note)
 	}
@@ -425,7 +475,7 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 	if prev != nil {
 		prevCard = prev.Scorecard
 	}
-	if opts.Image != "" {
+	if opts.scansImages() {
 		bl = baselineForImage(bl, reg)
 	}
 	decision := bl.Evaluate(sc, prevCard, findings)
@@ -466,62 +516,6 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 		Enrichment:      enrichReport,
 		Fixed:           fixed,
 	}, nil
-}
-
-// imageScanned returns an error unless an engine read the image.
-func imageScanned(image string, reg *scanner.Registry, results []scanner.Result) error {
-	var why []string
-	for _, r := range results {
-		// The engines that were never going to read it explain nothing.
-		if s, ok := reg.Get(r.Scanner); ok && !scanner.ReadsImages(s) {
-			continue
-		}
-		switch {
-		case r.Error != "":
-			why = append(why, r.Error)
-		case r.Skipped:
-			why = append(why, r.Scanner+": "+r.Reason)
-		default:
-			return nil
-		}
-	}
-	if len(why) == 0 {
-		why = append(why, "no selected engine reads container images")
-	}
-	return fmt.Errorf("image %s was not scanned: %s", image, strings.Join(why, "; "))
-}
-
-// imageSnapshot names the snapshot an image is compared against: the image
-// without its tag or digest, so that a new version is measured against the
-// last one. The colon keeps it apart from every branch, since git does not
-// allow one in a ref name.
-func imageSnapshot(image string) string {
-	name, _, _ := strings.Cut(image, "@")
-	// A colon before the last slash is a registry's port, not a tag.
-	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
-		name = name[:i]
-	}
-	return "image:" + name
-}
-
-// baselineForImage drops the requirement to assess dimensions no engine can
-// assess from an image. A baseline requiring static analysis is right about
-// the repository, and would otherwise block every image it is used with. A
-// dimension an image engine covers stays required, installed or not.
-func baselineForImage(bl *baseline.Baseline, reg *scanner.Registry) *baseline.Baseline {
-	covered := map[string]bool{}
-	for _, c := range reg.ImageCategories() {
-		covered[c.Dimension()] = true
-	}
-	out := *bl
-	out.Dimensions = make(map[string]baseline.DimensionRule, len(bl.Dimensions))
-	for name, rule := range bl.Dimensions {
-		if !covered[name] {
-			rule.Required = false
-		}
-		out.Dimensions[name] = rule
-	}
-	return &out
 }
 
 // assessedDimensions reports which scorecard dimensions had an engine that
@@ -666,7 +660,7 @@ func resolveShipped(
 			break
 		}
 	}
-	if !hasGo || opts.Image != "" {
+	if !hasGo || opts.scansImages() {
 		// Nothing to say. What is in an image has shipped, and the repository's
 		// own closure says nothing about it. Every other ecosystem records this in its manifest.
 		return ships.Report{}
@@ -702,10 +696,10 @@ func isGoEcosystem(eco string) bool {
 // An entry may also match nothing because the finding is genuinely gone, which
 // is the happy case and wants the opposite response: delete the entry. Naming
 // which entry is what lets the two be told apart.
-func unmatchedAcceptances(cfg *config.Config, image string, expired []string, evals []policy.Evaluation) []string {
+func unmatchedAcceptances(cfg *config.Config, forImages bool, expired []string, evals []policy.Evaluation) []string {
 	// Most of a project's acceptances are about its source, so against an image
 	// they match nothing without anything being wrong with them.
-	if len(cfg.Accept) == 0 || image != "" {
+	if len(cfg.Accept) == 0 || forImages {
 		return nil
 	}
 	fired := map[string]bool{}

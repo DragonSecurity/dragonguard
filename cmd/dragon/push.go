@@ -88,12 +88,13 @@ command line ends up in shell history and in CI logs.`,
 			// the one that counts, so a permissive local baseline cannot be
 			// used to wave a change through.
 			res, err := pipeline.Run(cmd.Context(), pipeline.Options{
-				Dir:           absDir,
-				Config:        cfg,
-				GitHubToken:   cliGitHubToken(),
-				Offline:       offline,
-				EngineTimeout: timeout,
-				Progress:      progress,
+				Dir:              absDir,
+				RepositoryImages: true,
+				Config:           cfg,
+				GitHubToken:      cliGitHubToken(),
+				Offline:          offline,
+				EngineTimeout:    timeout,
+				Progress:         progress,
 			})
 			if err != nil {
 				return err

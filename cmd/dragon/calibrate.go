@@ -80,13 +80,14 @@ reported as new and only what changes from here is gated.`,
 
 			fmt.Fprintln(os.Stderr, "Scanning to establish where this project currently stands...")
 			res, err := pipeline.Run(cmd.Context(), pipeline.Options{
-				Dir:           absDir,
-				Config:        cfg,
-				GitHubToken:   cliGitHubToken(),
-				Baseline:      baseline.Default(),
-				Offline:       offline,
-				EngineTimeout: 10 * time.Minute,
-				Progress:      func(m string) { fmt.Fprintf(os.Stderr, "  %s\n", m) },
+				RepositoryImages: true,
+				Dir:              absDir,
+				Config:           cfg,
+				GitHubToken:      cliGitHubToken(),
+				Baseline:         baseline.Default(),
+				Offline:          offline,
+				EngineTimeout:    10 * time.Minute,
+				Progress:         func(m string) { fmt.Fprintf(os.Stderr, "  %s\n", m) },
 			})
 			if err != nil {
 				return err
@@ -105,7 +106,8 @@ reported as new and only what changes from here is gated.`,
 			// Record the snapshot, so the current backlog is the baseline
 			// rather than a wall of "new" findings on the next run.
 			if _, err := pipeline.Run(cmd.Context(), pipeline.Options{
-				Dir: absDir, Config: cfg, Baseline: bl, GitHubToken: cliGitHubToken(),
+				RepositoryImages: true,
+				Dir:              absDir, Config: cfg, Baseline: bl, GitHubToken: cliGitHubToken(),
 				Offline: offline, Record: true,
 				EngineTimeout: 10 * time.Minute,
 			}); err != nil {

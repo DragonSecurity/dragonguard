@@ -196,6 +196,9 @@ func (s *Scanner) ScanWithGraph(ctx context.Context, t scanner.Target) ([]findin
 	if len(subScanners) == 0 {
 		subScanners = []string{"vuln", "secret", "misconfig", "license"}
 	}
+	if t.VulnerabilitiesOnly {
+		subScanners = []string{"vuln"}
+	}
 
 	args := []string{}
 	if t.Image != "" {

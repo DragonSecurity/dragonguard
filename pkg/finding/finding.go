@@ -548,6 +548,15 @@ func SortByRisk(fs []Finding) {
 // would make the result depend on engine ordering, and a security verdict
 // that changes when you reorder a config file is not a verdict.
 func (f *Finding) Merge(other Finding) {
+	if imgs := f.Images(); len(imgs) > 0 {
+		all := append([]string(nil), imgs...)
+		for _, img := range other.Images() {
+			if !containsStr(all, img) {
+				all = append(all, img)
+			}
+		}
+		f.Metadata[MetaImages] = all
+	}
 	if other.Severity.Rank() > f.Severity.Rank() {
 		f.Severity = other.Severity
 	}
@@ -603,6 +612,16 @@ func (f *Finding) Merge(other Finding) {
 	if !containsStr(also, other.Scanner) && other.Scanner != f.Scanner {
 		f.Metadata["also_reported_by"] = append(also, other.Scanner)
 	}
+}
+
+// MetaImages is the metadata key naming the container images a finding was
+// seen in. Absent for a finding in the repository itself.
+const MetaImages = "images"
+
+// Images returns the container images this finding was seen in.
+func (f *Finding) Images() []string {
+	imgs, _ := f.Metadata[MetaImages].([]string)
+	return imgs
 }
 
 func containsStr(hay []string, needle string) bool {

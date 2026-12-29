@@ -20,6 +20,7 @@ the section you need:
 | Allow a dependency licence | "Approving a licence" |
 | Separate shipped from build-only Go modules | "Which Go dependencies actually ship" |
 | Scan a running app behind a login | "Scanning behind a login" |
+| Scan container images | "Scanning container images" |
 | Audit workflows and actions | "Auditing GitHub Actions" |
 | Understand why a gate blocked, or did not | "What the regression gate compares against" |
 
