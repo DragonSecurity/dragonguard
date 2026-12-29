@@ -87,6 +87,10 @@ type Options struct {
 	// a scan. The CLI fills it from GH_TOKEN, GITHUB_TOKEN or
 	// ZIZMOR_GITHUB_TOKEN; a hosted scan passes a token minted for the
 	// repository.
+	//
+	// With engines.zizmor.composite on, it also reads private actions the
+	// repository names, and findings quote them. Pass a token limited to what
+	// everyone who sees the report may read.
 	GitHubToken string
 
 	// Progress, when set, receives human-readable stage updates.
@@ -248,6 +252,20 @@ func Run(ctx context.Context, opts Options) (*report.Result, error) {
 			},
 		})...)
 		findings = append(findings, scanner.Collect(engineResults[len(engineResults)-1:], now)...)
+	}
+
+	// --- actions the repository uses from others ---
+	if r := scanUsedActions(ctx, opts, cfg, reg, only); r != nil {
+		switch {
+		case r.Skipped:
+			progress("skipped composite: " + r.Reason)
+		case r.Error != "":
+			progress("composite failed: " + r.Error)
+		default:
+			progress(fmt.Sprintf("composite: %d findings", r.Count))
+		}
+		engineResults = append(engineResults, *r)
+		findings = append(findings, scanner.Collect([]scanner.Result{*r}, now)...)
 	}
 
 	// --- images the repository is built from ---

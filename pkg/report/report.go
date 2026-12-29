@@ -412,6 +412,9 @@ func writeFinding(w io.Writer, p painter, f finding.Finding) {
 	for _, img := range f.Images() {
 		meta = append(meta, "in "+images.Short(img))
 	}
+	if a := f.Action(); a != "" {
+		meta = append(meta, "in "+a)
+	}
 	if f.Threat.KEV {
 		meta = append(meta, "KEV")
 	}

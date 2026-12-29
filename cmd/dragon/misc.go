@@ -331,6 +331,7 @@ rules:
       all:
         - finding.rule_id == "zizmor/unpinned-uses"
         - '!component.name.startsWith("actions/") && !component.name.startsWith("github/")'
+        - component.direct || !component.present
     then:
       decision: deny
       actions: [block_merge]
@@ -345,6 +346,7 @@ rules:
       all:
         - finding.rule_id == "zizmor/unpinned-uses"
         - component.name.startsWith("actions/") || component.name.startsWith("github/")
+        - component.direct
     then:
       decision: warn
       actions: [annotate_pr]
@@ -352,6 +354,21 @@ rules:
       message: >-
         Pin this action to a full commit SHA. GitHub publishes it, so this is
         a warning rather than a block.
+
+  - id: unpinned-nested-action
+    description: An action used by another action, which does not pin it.
+    match:
+      all:
+        - finding.rule_id == "zizmor/unpinned-uses"
+        - component.present && !component.direct
+    then:
+      decision: warn
+      actions: [annotate_pr]
+      tags: [ci, pin-action]
+      message: >-
+        An action this repository uses runs another one without pinning it, so
+        pinning yours does not fix what runs. Only its publisher can change
+        that: ask them to, or use a different action.
 
   # Exemptions are policy too, and belong in the same reviewed file as the
   # rules -- not in an ignore list nobody reads.

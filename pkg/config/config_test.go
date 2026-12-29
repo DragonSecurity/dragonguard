@@ -571,3 +571,37 @@ func TestPublishedImagesNeedARegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestCompositeDepth(t *testing.T) {
+	for text, want := range map[string]int{
+		"zizmor: {}":                                      0,
+		"zizmor: {composite: }":                           0,
+		"zizmor: {composite: {}}":                         MaxCompositeDepth,
+		"zizmor: {composite: {enabled: true}}":            MaxCompositeDepth,
+		"zizmor: {composite: {depth: 1}}":                 1,
+		"zizmor: {composite: {depth: 9}}":                 9,
+		"zizmor: {composite: {enabled: false, depth: 2}}": 0,
+		"zizmor: {composite: {depth: 0}}":                 -1,
+		"zizmor: {composite: {depth: 10}}":                -1,
+		"trivy: {composite: {depth: 2}}":                  -1,
+	} {
+		path := filepath.Join(t.TempDir(), ".dragon.yaml")
+		if err := os.WriteFile(path, []byte("engines: {"+text+"}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path, "")
+		if want < 0 {
+			if err == nil {
+				t.Errorf("%s was accepted", text)
+			}
+			continue
+		}
+		if err != nil || len(c.Unrecognized) > 0 {
+			t.Errorf("%s: %v, not recognized: %v", text, err, c.Unrecognized)
+			continue
+		}
+		if got := c.Engines["zizmor"].Composite.Levels(); got != want {
+			t.Errorf("%s follows %d levels, want %d", text, got, want)
+		}
+	}
+}

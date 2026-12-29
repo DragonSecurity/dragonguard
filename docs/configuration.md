@@ -87,6 +87,9 @@ engines:
 
   zizmor:
     enabled: true                     # GitHub and Forgejo Actions; scores the ci dimension
+    composite:
+      enabled: true                   # also audit the actions these use from other repositories
+      depth: 9                        # levels to follow, 1 to 9; 9 when unset
 
 # ---------------------------------------------------------------------------
 # Policy packs: files or directories. Relative paths resolve against this
@@ -812,6 +815,47 @@ differ from GitHub:
 
 A composite `action.yml` is treated as Forgejo's when it uses one of those
 contexts or a URL reference.
+
+### Actions from other repositories
+
+For `uses: owner/repo@ref`, zizmor checks that line and not what it runs. To
+audit the actions and reusable workflows behind it as well, and the ones those
+use:
+
+```yaml
+engines:
+  zizmor:
+    composite:
+      enabled: true
+      depth: 9
+```
+
+An action your workflow names is level 1, and one it uses is level 2. The limit
+is 9, which is how deep GitHub lets composite actions nest. Actions inside your
+own repository are always audited and do not count.
+
+- **Only the files named are fetched, from github.com.** Public ones are read
+  without a token. The token zizmor gets is used for the rest, such as your
+  organization's private actions, so it has to be able to read them.
+- **A finding points at the line in your repository that leads to the action,**
+  and its message says which file and line has the problem. You cannot fix
+  somebody else's action: update it, replace it, or
+  [accept the finding](#accepting-a-finding-you-are-not-going-to-fix).
+- **An action that uses another without pinning it** warns and does not block
+  in `dragon-recommended`. A policy of your own that denies
+  `zizmor/unpinned-uses` applies to these too, unless it also asks for
+  `component.direct`.
+- **The first scan shows what it finds without gating it.** See [a new engine
+  is reported before it is gated](#a-new-engine-is-reported-before-it-is-gated).
+  After that, an action you name by tag can bring new findings on any day,
+  because its publisher can move the tag.
+- **An action that cannot be read degrades the scan.** The `composite` line in
+  the evidence section lists what was audited, and what was not followed.
+
+Your `zizmor.yml` does not apply to other repositories' files. A
+`# zizmor: ignore` comment in one does, because zizmor honours it there. Only
+the YAML is read, not the scripts or images an action runs. At most 200 files
+are followed. Actions used by Forgejo workflows are not followed.
 
 An action is recorded as a package, so policies and acceptances can name one:
 

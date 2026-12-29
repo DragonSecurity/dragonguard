@@ -179,3 +179,28 @@ func TestPolicyCountsAreAggregated(t *testing.T) {
 		t.Errorf("policy counts = %+v", sc.Policy)
 	}
 }
+
+// Reading the actions a repository uses is a first look somewhere new, even
+// though ci already had a score from the repository's own workflows.
+func TestFirstCompositePassIsNewlyAssessed(t *testing.T) {
+	card := func(run, failed []string) *Scorecard {
+		return &Scorecard{EnginesRun: run, EnginesFailed: failed, Dimensions: map[string]Dimension{
+			"ci": {Assessed: true}, "code": {Assessed: true},
+		}}
+	}
+	before, with, partly := card([]string{"zizmor"}, nil), card([]string{"zizmor", EngineComposite}, nil), card([]string{"zizmor"}, []string{EngineComposite})
+	for name, c := range map[string]struct {
+		now, prev *Scorecard
+		want      int
+	}{
+		"first":                  {with, before, 1},
+		"first, some unreadable": {partly, before, 1},
+		"second":                 {with, with, 0},
+		"after a partial one":    {with, partly, 0},
+		"turned off":             {before, with, 0},
+	} {
+		if got := c.now.NewlyAssessed(c.prev); len(got) != c.want || (c.want == 1 && got[0] != "ci") {
+			t.Errorf("%s: newly assessed %v, want %d", name, got, c.want)
+		}
+	}
+}
