@@ -24,6 +24,8 @@ type Target struct {
 	// Dir is the root of the source tree.
 	Dir string
 	// Image, when set, names a container image to scan instead of a directory.
+	// Only engines that implement ImageScanner run against it: the rest read
+	// Dir, and would report on whichever directory the scan was started from.
 	Image string
 	// Config carries project context so an adapter can honour ignore globs.
 	Config *config.Config
@@ -111,6 +113,38 @@ type SuppressionCounter interface {
 // being broken.
 type InventoryScanner interface {
 	NeedsInventory() bool
+}
+
+// ImageScanner is implemented by engines that can read a container image.
+//
+// Opt-in, so that an engine which has never heard of Target.Image is left out
+// of an image scan rather than quietly scanning the working directory and
+// having its findings attributed to the image.
+type ImageScanner interface {
+	ScansImages() bool
+}
+
+// ReadsImages reports whether an engine has anything to say about an image.
+// One that assesses the inventory does: it never reads Dir, and by the time it
+// runs the inventory is the image's.
+func ReadsImages(s Scanner) bool {
+	if img, ok := s.(ImageScanner); ok && img.ScansImages() {
+		return true
+	}
+	inv, ok := s.(InventoryScanner)
+	return ok && inv.NeedsInventory()
+}
+
+// ImageCategories returns the evidence kinds the registered engines can
+// produce from a container image, whether or not they are installed.
+func (r *Registry) ImageCategories() []finding.Category {
+	var out []finding.Category
+	for _, s := range r.All() {
+		if ReadsImages(s) {
+			out = append(out, s.Categories()...)
+		}
+	}
+	return out
 }
 
 // InventoryScanners returns the registered engines that assess the inventory.
@@ -277,6 +311,15 @@ func (r *Registry) Run(ctx context.Context, t Target, opts RunOptions) []Result 
 			defer func() { <-sem }()
 
 			res := Result{Scanner: s.Name()}
+			if t.Image != "" && !ReadsImages(s) {
+				res.Skipped = true
+				res.Reason = "reads source code, not container images"
+				results[i] = res
+				if opts.OnDone != nil {
+					opts.OnDone(res)
+				}
+				return
+			}
 			if rr, ok := s.(RuleReporter); ok {
 				res.Rules = rr.RulesFor(t)
 			}

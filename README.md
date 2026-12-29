@@ -597,8 +597,9 @@ verdict reported as a check run and inline annotations. See
   direct dependency named, but the *version* of that direct dependency which
   first pulls in a fixed transitive is not computed — so the advice is
   "upgrade express", not "upgrade express to 4.18.2".
-- **Container image scanning in the pipeline.** The Trivy adapter accepts an
-  image target; the CLI does not yet expose it beyond `--image`.
+- **Finding a repository's images.** `dragon scan --image` scans the one it is
+  given; the images a Dockerfile builds on, or a repository publishes, are not
+  discovered from it.
 - **Server-side scanning.** The platform evaluates submitted evidence rather
   than cloning repositories itself.
 

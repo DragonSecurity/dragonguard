@@ -815,6 +815,31 @@ accept:
     approved_by: the platform team
 ```
 
+## Scanning a container image
+
+```sh
+dragon scan --image ghcr.io/example/api:1.4.0
+```
+
+The image is scanned and the directory is not. Trivy pulls it from the registry,
+so no Docker daemon is needed, and engines that read source code are skipped.
+If the image cannot be read, the scan exits `2` rather than passing.
+
+The project's `asset`, `policies`, `licenses`, `accept` and baseline file still
+apply. What describes the repository does not:
+
+- `ignore:` and `.gitignore` name paths in the repository, so nothing in the
+  image is excluded by them. To skip a directory inside the image, pass Trivy
+  its own flag: `engines.trivy.args: ["--skip-dirs", "/opt/vendor"]`. That
+  applies to directory scans too, so keep it in a separate file for `--config`.
+- `ships:` is not consulted. Everything in an image has shipped.
+- A dimension the baseline marks `required` is not required of an image when no
+  engine can assess it from one, such as `code`.
+
+**An image has its own snapshot.** `--record` saves one per image name, without
+the tag, so `api:1.5.0` is compared with the last recorded `api`. The
+repository's snapshot is neither used nor replaced.
+
 ## Tuning the supply-chain engine
 
 The `supply_chain` dimension reports *upstream posture*: OpenSSF Scorecard and
