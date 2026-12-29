@@ -856,8 +856,10 @@ stage, a CI container -- is marked build-only and scores half as much.
 - An image that cannot be downloaded degrades the scan. It does not pass as clean.
 - At most 25 images are scanned, those that ship first.
 
-Turning it on does not trip the gate: see [a new engine is reported before it is
-gated](#a-new-engine-is-reported-before-it-is-gated).
+Turning it on does not gate what was already in those images: see [a new engine
+is reported before it is gated](#a-new-engine-is-reported-before-it-is-gated).
+**A `container` minimum in the baseline does apply at once.** One set before
+images were scanned measured very little, so lower or remove it first.
 
 ### Images the project publishes
 
@@ -875,6 +877,10 @@ release and on a schedule.
 
 Names need their registry. A bare `api` is somebody else's image on Docker Hub,
 so it is refused.
+
+The project's baseline applies, and floors set for source code rarely suit an
+image. Give images their own file: `dragon scan --published --baseline
+.dragon-images-baseline.yaml`.
 
 ### Private registries
 
