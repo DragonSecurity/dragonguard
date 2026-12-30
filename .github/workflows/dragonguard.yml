@@ -40,7 +40,7 @@ jobs:
           # does not need to stay in .git/config for later steps to read.
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -90,7 +90,7 @@ jobs:
         run: go test -count=1 -v ./pkg/pipeline/ -run TestCorpus
 
       - name: Restore baseline and threat-intelligence state
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dragon
           # The baseline snapshot is what the regression gate compares
@@ -115,7 +115,7 @@ jobs:
         # scanning. Its absence must not fail a run whose scan succeeded.
         continue-on-error: true
         if: always() && hashFiles('dragon.sarif') != ''
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: dragon.sarif
           category: dragonguard
