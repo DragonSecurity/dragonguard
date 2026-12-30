@@ -27,7 +27,7 @@ jobs:
       id-token: write # prove to Sigstore which workflow is signing
       attestations: write # store the signature with the repository
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # goreleaser builds the changelog from commit history, so a shallow
           # clone produces a release that claims almost nothing changed.
