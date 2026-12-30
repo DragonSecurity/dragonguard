@@ -21,11 +21,20 @@ concurrency:
 jobs:
   goreleaser:
     name: goreleaser
-    runs-on: ubuntu-latest
+    # A Mac, because only Apple's own tools can sign and notarize. There is no
+    # cgo in the tree, so the Linux builds are unaffected.
+    runs-on: macos-latest
+    # Holds the Apple credentials, and only a v* tag may use it. Whoever has
+    # the certificate can sign software in our name.
+    environment: release
     permissions:
       contents: write # create the release and upload its assets
       id-token: write # prove to Sigstore which workflow is signing
       attestations: write # store the signature with the repository
+    env:
+      # An exact version, because this program is handed the certificate.
+      # renovate: datasource=github-releases depName=goreleaser/goreleaser
+      GORELEASER_VERSION: "2.20.7"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +53,53 @@ jobs:
           # binaries people download.
           cache: false
 
+      - name: Import the signing certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z "$APPLE_CERTIFICATE" || -z "$APPLE_CERTIFICATE_PASSWORD" ]]; then
+            echo "::error::APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD must be set in the release environment"
+            exit 1
+          fi
+          CERT="$RUNNER_TEMP/certificate.p12"
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          trap 'rm -f "$CERT"' EXIT
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$CERT"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT" -f pkcs12 -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          echo "SIGNING_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
-          args: release --clean
+          version: v${{ env.GORELEASER_VERSION }}
+          # Apple gets up to 30 minutes for each of the two Mac binaries.
+          args: release --clean --timeout 75m
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      # What people will download, not what the build said it did.
+      - name: Check the Mac archives with Apple
+        run: |
+          for arch in amd64 arm64; do
+            dir="$RUNNER_TEMP/$arch"
+            mkdir "$dir"
+            tar -xzf dist/dragonguard_*_darwin_"$arch".tar.gz -C "$dir" dragon
+            codesign --verify --strict --check-notarization -R=notarized "$dir/dragon"
+          done
+          "$RUNNER_TEMP/arm64/dragon" --version
 
       # goreleaser leaves the release as a draft (.goreleaser.yaml), and it is
       # published only once it is signed. A published release may be immutable,

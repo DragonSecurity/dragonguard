@@ -116,6 +116,14 @@ cosign verify-blob-attestation dragonguard_0.13.0_linux_amd64.tar.gz \
 
 `dragon update` checks the checksum, not the signature.
 
+The Mac binaries in releases after v0.14.0 are also signed and notarized by
+Apple, so one downloaded in a browser opens without a warning. macOS looks the
+approval up online the first time. To ask it yourself:
+
+```sh
+codesign --verify --strict --check-notarization -R=notarized dragon
+```
+
 ## Quick start
 
 ```sh

@@ -27,6 +27,13 @@ builds:
       - -trimpath
     ldflags:
       - -s -w -X main.version={{ .Version }}
+    hooks:
+      post:
+        # macOS blocks a downloaded program that Apple has not checked. The
+        # built-in notarize option is not used: it succeeds when Apple runs out
+        # of time or a credential is missing.
+        - cmd: ./scripts/sign-macos.sh {{ .Os }} "{{ .Path }}"
+          output: true
 
 archives:
   - id: dragon
